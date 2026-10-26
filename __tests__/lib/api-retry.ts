@@ -4,10 +4,14 @@ import { OperationTypeNode } from 'graphql';
 import gql from 'graphql-tag';
 
 import { shouldRetryRequest } from '../../src/lib/api';
+import { KeychainError } from '../../src/lib/token';
 
 // Mock dependencies
 jest.mock( '../../src/lib/token', () => ( {
 	__esModule: true,
+	KeychainError:
+		jest.requireActual< typeof import('../../src/lib/token') >( '../../src/lib/token' )
+			.KeychainError,
 	default: {
 		get: jest.fn( () => Promise.resolve( { raw: 'mock-token' } ) ),
 	},
@@ -73,6 +77,13 @@ describe( 'API Retry Logic', () => {
 
 			const error = new Error( 'Server error' );
 			const result = shouldRetryRequest( 1, mutationOperation, error );
+
+			expect( result ).toBe( false );
+		} );
+
+		it( 'should not retry when the keychain refuses to provide the token', () => {
+			const error = new KeychainError( 'read', new Error( 'An unknown error occurred.' ) );
+			const result = shouldRetryRequest( 1, mockOperation, error );
 
 			expect( result ).toBe( false );
 		} );
