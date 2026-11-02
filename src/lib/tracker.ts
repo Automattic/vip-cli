@@ -1,11 +1,10 @@
 import debugLib from 'debug';
 
-import Tracks from './analytics/clients/tracks';
-import Analytics from './analytics/index';
 import env from './env';
 import config from '../lib/cli/config';
 import Token from '../lib/token';
 
+import type Analytics from './analytics/index';
 import type { Response } from 'undici';
 
 const debug = debugLib( '@automattic/vip:analytics' );
@@ -14,6 +13,13 @@ let analytics: Analytics | null = null;
 
 async function init(): Promise< Analytics | null > {
 	const uuid = await Token.uuid();
+	// Literal requires keep client construction lazy in Node and bundleable in Bun.
+	const { default: Analytics } =
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		require( './analytics/index' ) as typeof import('./analytics/index');
+	const { default: Tracks } =
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		require( './analytics/clients/tracks' ) as typeof import('./analytics/clients/tracks');
 
 	const tracksUserType = config.tracksUserType;
 	const tracksEventPrefix = config.tracksEventPrefix;
