@@ -190,7 +190,10 @@ func TestDeployTokenIndependentOfEnvironmentPAT(t *testing.T) {
 					if !ok {
 						t.Fatalf("missing deployment input: %v", deploy)
 					}
-					if input["id"] != float64(42) || input["environmentId"] != float64(7) || input["checksum"] != checksum || input["deployMessage"] != "CI release" || input["basename"] != presign["basename"] {
+					// One environment is sent as a one-item environmentIds list; the
+					// deprecated environmentId is not sent.
+					_, hasEnvironmentID := input["environmentId"]
+					if input["id"] != float64(42) || !reflect.DeepEqual(input["environmentIds"], []any{float64(7)}) || hasEnvironmentID || input["checksum"] != checksum || input["deployMessage"] != "CI release" || input["basename"] != presign["basename"] {
 						t.Errorf("deployment payload changed: %v; presign: %v", input, presign)
 					}
 					if presign["appId"] != float64(42) || presign["envId"] != float64(7) {
