@@ -47,7 +47,7 @@ func (b *countingUUIDBackend) Set(string, string, string) error {
 
 func (b *countingUUIDBackend) Delete(string, string) error { return nil }
 
-func TestNonemptyDoNotTrackSkipsUUIDAndClients(t *testing.T) {
+func TestNonemptyDoNotTrackSkipsUUIDAndClient(t *testing.T) {
 	for _, value := range []string{"1", "0", "false", " "} {
 		t.Run(value, func(t *testing.T) {
 			t.Setenv("GO_ENV", "")
@@ -55,14 +55,14 @@ func TestNonemptyDoNotTrackSkipsUUIDAndClients(t *testing.T) {
 			t.Setenv("DO_NOT_TRACK", value)
 
 			defaultTracker := NewDefault()
-			if defaultTracker == nil || !defaultTracker.Disabled || defaultTracker.UUIDStore != nil || len(defaultTracker.Clients) != 0 {
+			if defaultTracker == nil || !defaultTracker.Disabled || defaultTracker.UUIDStore != nil || defaultTracker.Client != nil {
 				t.Fatalf("NewDefault initialized telemetry under DO_NOT_TRACK=%q: %+v", value, defaultTracker)
 			}
 
 			backend := &countingUUIDBackend{}
 			client := &fakeClient{}
 			tr := &Tracker{
-				Clients:   []Client{client},
+				Client:    client,
 				UUIDStore: &UUIDStore{Keychain: &keychain.Keychain{Backend: backend, Service: "vip-next-cli"}},
 			}
 			tr.TrackEvent("test", nil)

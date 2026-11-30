@@ -8,8 +8,8 @@ import command, {
 	uncaughtError,
 } from '../../../src/lib/cli/command';
 import * as exit from '../../../src/lib/cli/exit';
-import UserError from '../../../src/lib/user-error';
 import { runCommand } from '../../../src/lib/cli/run-command';
+import UserError from '../../../src/lib/user-error';
 
 jest.mock( '../../../src/lib/cli/run-command', () => ( {
 	runCommand: jest.fn( async () => {} ),
