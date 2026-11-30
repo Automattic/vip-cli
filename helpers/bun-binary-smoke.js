@@ -248,7 +248,7 @@ async function main() {
 			}
 		};
 
-		await check( 'production config and insecure keychain fallback', async () => {
+		await check( 'relocated help loads production config without credential lookup', async () => {
 			const env = {
 				...base.env,
 				DEBUG: '@automattic/vip:lib:cli:config,@automattic/vip:keychain,@automattic/vip:bin:vip',
@@ -257,7 +257,8 @@ async function main() {
 			const result = await traced( binary, [ '--help' ], { ...base, env }, traceFile );
 			assertResult( result, 0, /Usage:/ );
 			assert.doesNotMatch( result.stderr, /Could not find a valid configuration file/ );
-			assert.match( result.stderr, /falling back to Insecure keychain/ );
+			assert.match( result.stderr, /Found config file at .*config\.publish\.json/ );
+			assert.doesNotMatch( result.stderr, /@automattic\/vip:keychain/ );
 			assert.doesNotMatch( result.stderr, /RUNNING DEV VERSION/ );
 			const executions = fs.readFileSync( traceFile, 'utf8' ).match( /execve\(/g ) || [];
 			assert.equal( executions.length, 1, 'CLI help must run in the compiled executable process' );
@@ -323,14 +324,21 @@ async function main() {
 			} );
 		}
 
-		await check( 'mocked GraphQL whoami with real auth', async () => {
-			const result = await traced( binary, [ 'whoami' ], base, path.join( scope, 'api.trace' ) );
+		await check( 'mocked GraphQL whoami uses the stored fallback credential', async () => {
+			const env = { ...base.env, DEBUG: '@automattic/vip:keychain' };
+			const result = await traced(
+				binary,
+				[ 'whoami' ],
+				{ ...base, env },
+				path.join( scope, 'api.trace' )
+			);
 			assertResult( result, 0, /Howdy Binary Fixture/ );
+			assert.match( result.stderr, /falling back to Insecure keychain/ );
 			assert.equal( api.requests.length, 3 );
 			assert.equal( api.requests[ 2 ].method, 'POST' );
 			assert.match( api.requests[ 2 ].url, /^\/graphql/ );
 			assert.match( api.requests[ 2 ].body, /\bme\b/ );
-			assert.match( api.requests[ 2 ].headers.authorization || '', /Bearer /i );
+			assert.equal( api.requests[ 2 ].headers.authorization, `Bearer ${ token }` );
 		} );
 		await check( 'dev-env list initializes Lando and lists an empty inventory', async () => {
 			const fixtureBin = path.join( scope, 'docker-fixture' );
