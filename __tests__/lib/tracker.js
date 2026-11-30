@@ -1,12 +1,11 @@
+const response = new Response( null, { status: 204 } );
 const mockUuid = jest.fn();
 const mockSetUuid = jest.fn();
 const mockTrackEvent = jest.fn();
 const mockAnalytics = jest.fn( () => ( { trackEvent: mockTrackEvent } ) );
 const mockTracks = jest.fn();
-const mockPendo = jest.fn();
 const mockLoadAnalytics = jest.fn();
 const mockLoadTracks = jest.fn();
-const mockLoadPendo = jest.fn();
 
 jest.mock( '../../src/lib/token', () => ( {
 	__esModule: true,
@@ -25,10 +24,6 @@ jest.mock( '../../src/lib/analytics/clients/tracks', () => {
 	mockLoadTracks();
 	return { __esModule: true, default: mockTracks };
 } );
-jest.mock( '../../src/lib/analytics/clients/pendo', () => {
-	mockLoadPendo();
-	return { __esModule: true, default: mockPendo };
-} );
 
 describe( 'tracker initialization and opt-out', () => {
 	const originalDoNotTrack = process.env.DO_NOT_TRACK;
@@ -40,7 +35,7 @@ describe( 'tracker initialization and opt-out', () => {
 		delete process.env.DO_NOT_TRACK;
 		mockUuid.mockResolvedValue( 'fixture-uuid' );
 		mockSetUuid.mockResolvedValue( undefined );
-		mockTrackEvent.mockResolvedValue( [ false ] );
+		mockTrackEvent.mockResolvedValue( response );
 		tracker = require( '../../src/lib/tracker' );
 	} );
 
@@ -64,29 +59,25 @@ describe( 'tracker initialization and opt-out', () => {
 			expect( mockSetUuid ).not.toHaveBeenCalled();
 			expect( mockLoadAnalytics ).not.toHaveBeenCalled();
 			expect( mockLoadTracks ).not.toHaveBeenCalled();
-			expect( mockLoadPendo ).not.toHaveBeenCalled();
 			expect( mockTrackEvent ).not.toHaveBeenCalled();
 		}
 	);
 
 	it.each( [ undefined, '' ] )(
-		'initializes and reuses clients when opt-out is %j',
+		'initializes and reuses the client when opt-out is %j',
 		async value => {
 			if ( value !== undefined ) process.env.DO_NOT_TRACK = value;
-			await expect( tracker.trackEvent( 'first', { fixture: true } ) ).resolves.toEqual( [
-				false,
-			] );
+			await expect( tracker.trackEvent( 'first', { fixture: true } ) ).resolves.toBe( response );
 			await tracker.trackEvent( 'second' );
 			expect( mockUuid ).toHaveBeenCalled();
 			expect( mockAnalytics ).toHaveBeenCalledTimes( 1 );
 			expect( mockTracks ).toHaveBeenCalledTimes( 1 );
-			expect( mockPendo ).toHaveBeenCalledTimes( 1 );
 			expect( mockTrackEvent ).toHaveBeenNthCalledWith( 1, 'first', { fixture: true } );
 			expect( mockTrackEvent ).toHaveBeenNthCalledWith( 2, 'second', {} );
 		}
 	);
 
-	it( 'honors opt-out after clients have already initialized', async () => {
+	it( 'honors opt-out after the client has already initialized', async () => {
 		await tracker.trackEvent( 'before' );
 		jest.clearAllMocks();
 		process.env.DO_NOT_TRACK = '1';
