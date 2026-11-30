@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,14 +29,11 @@ func TestLogFollowLargeDelayDifferential(t *testing.T) {
 		Argv: []string{"@parityapp.develop", "logs", "--follow", "--format=json"},
 		Env:  map[string]string{"DO_NOT_TRACK": "1", "NODE_ENV": "test", "NO_COLOR": "1"},
 	}
-	// Use Node's published leaf bin so cancellation owns the polling process,
-	// rather than only its synchronous root-command dispatcher.
 	for _, side := range []struct {
 		name, binary string
-		argv         []string
 	}{
-		{"node", filepath.Join(filepath.Dir(rig.nodeBin), "vip-logs.js"), []string{"@parityapp.develop", "--follow", "--format=json"}},
-		{"go", rig.goBin, scenario.Argv},
+		{"node", rig.nodeBin},
+		{"go", rig.goBin},
 	} {
 		t.Run(side.name, func(t *testing.T) {
 			var requests atomic.Int32
@@ -64,7 +60,7 @@ func TestLogFollowLargeDelayDifferential(t *testing.T) {
 				fallback.ServeHTTP(w, r)
 			}))
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			cmd := exec.CommandContext(ctx, side.binary, side.argv...)
+			cmd := exec.CommandContext(ctx, side.binary, scenario.Argv...)
 			cmd.WaitDelay = time.Second
 			cmd.Env = FixtureEnv(rig.scenarioEnv(scenario))
 			var stdout, stderr bytes.Buffer
