@@ -319,10 +319,8 @@ Processing the file for deployment to ${ destination }...
 				basename: fileMeta.basename,
 				checksum,
 				deployMessage,
-				// Single-target deploys keep the original `environmentId` contract.
-				...( isMultiTarget
-					? { environmentIds: validatedTargets.map( target => target.envId ) }
-					: { environmentId: envId } ),
+				// Always a list, even for one environment; `environmentId` is deprecated.
+				environmentIds: validatedTargets.map( target => target.envId ),
 			},
 		};
 

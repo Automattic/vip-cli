@@ -342,13 +342,9 @@ func runAppDeploy(cmd *cobra.Command, args []string) error {
 		Checksum:      &checksum,
 		DeployMessage: &message,
 	}
-	// Single-target deploys keep the original environmentId contract.
-	if multi {
-		for _, ti := range infos {
-			input.EnvironmentIds = append(input.EnvironmentIds, ti.EnvID)
-		}
-	} else {
-		input.EnvironmentId = &info.EnvID
+	// Always a list, even for one environment; environmentId is deprecated.
+	for _, ti := range infos {
+		input.EnvironmentIds = append(input.EnvironmentIds, ti.EnvID)
 	}
 	if _, err := gql.StartCustomDeploy(gql.WithAllowGQLErrors(cmd.Context()), client, input); err != nil {
 		trackEvent("deploy_app_command_error", map[string]any{"error_type": "StartDeploy-failed"})

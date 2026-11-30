@@ -134,8 +134,8 @@ describe( 'vip-app-deploy', () => {
 			expect( uploadImportFileToS3 ).toHaveBeenCalledTimes( 1 );
 			expect( mutate ).toHaveBeenCalledTimes( 1 );
 			const { input } = mutate.mock.calls[ 0 ][ 0 ].variables;
-			expect( input ).toMatchObject( { id: 123, environmentId: 124 } );
-			expect( input ).not.toHaveProperty( 'environmentIds' );
+			expect( input ).toMatchObject( { id: 123, environmentIds: [ 124 ] } );
+			expect( input ).not.toHaveProperty( 'environmentId' );
 		} );
 
 		it( 'skips large file verification when requested', async () => {
@@ -301,8 +301,8 @@ describe( 'vip-app-deploy', () => {
 			await appDeployCmd( args, { ...multiOpts, to: [ 'other-app.develop', '456.develop' ] } );
 
 			const { input } = mutate.mock.calls[ 0 ][ 0 ].variables;
-			expect( input ).toMatchObject( { id: 456, environmentId: 300 } );
-			expect( input ).not.toHaveProperty( 'environmentIds' );
+			expect( input ).toMatchObject( { id: 456, environmentIds: [ 300 ] } );
+			expect( input ).not.toHaveProperty( 'environmentId' );
 		} );
 
 		it( 'confirms every target before uploading', async () => {

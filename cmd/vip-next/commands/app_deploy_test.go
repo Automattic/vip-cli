@@ -388,7 +388,8 @@ func TestAppDeployMultiTargetSingleUploadAndEnvironmentIds(t *testing.T) {
 	if stub.uploadCount != 1 {
 		t.Errorf("uploads = %d, want 1", stub.uploadCount)
 	}
-	if !strings.Contains(stub.startReq, `"environmentIds":[7,8]`) || !strings.Contains(stub.startReq, `"environmentId":null`) {
+	// Only the field in use is sent, like Node.
+	if !strings.Contains(stub.startReq, `"environmentIds":[7,8]`) || strings.Contains(stub.startReq, `"environmentId":`) {
 		t.Errorf("start input = %s", stub.startReq)
 	}
 	for _, want := range []string{
@@ -402,7 +403,7 @@ func TestAppDeployMultiTargetSingleUploadAndEnvironmentIds(t *testing.T) {
 	}
 }
 
-func TestAppDeploySingleTargetKeepsEnvironmentId(t *testing.T) {
+func TestAppDeploySingleTargetSendsEnvironmentIds(t *testing.T) {
 	stub := &deployStub{}
 	// Two names for the same environment collapse to one deploy.
 	cmd, _ := newMultiTargetDeploy(t, stub, "myapp.develop", "42.develop")
@@ -413,7 +414,8 @@ func TestAppDeploySingleTargetKeepsEnvironmentId(t *testing.T) {
 	}
 	stub.mu.Lock()
 	defer stub.mu.Unlock()
-	if !strings.Contains(stub.startReq, `"environmentId":7`) || !strings.Contains(stub.startReq, `"environmentIds":null`) {
+	// One environment is still sent as a list; the deprecated environmentId is omitted.
+	if !strings.Contains(stub.startReq, `"environmentIds":[7]`) || strings.Contains(stub.startReq, `"environmentId":`) {
 		t.Errorf("start input = %s", stub.startReq)
 	}
 }
