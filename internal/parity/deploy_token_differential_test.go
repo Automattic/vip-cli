@@ -58,6 +58,8 @@ func TestDeployTokenIndependentOfEnvironmentPAT(t *testing.T) {
 	cases := []struct {
 		name, pat, failAt string
 		stored            bool
+		// to deploys with --to=<to> instead of --app/--env.
+		to string
 	}{
 		{name: "absent"}, {name: "blank", pat: "   "}, {name: "valid", pat: validEnvironmentFixtureToken(t)},
 		{name: "stored", stored: true},
@@ -66,6 +68,9 @@ func TestDeployTokenIndependentOfEnvironmentPAT(t *testing.T) {
 		{name: "rejected-deploy-token", pat: validEnvironmentFixtureToken(t), failAt: "ValidateCustomDeployAccess"},
 		{name: "rejected-upload", pat: "not-a-jwt", failAt: "presign"},
 		{name: "rejected-deployment", pat: "not-a-jwt", failAt: "StartCustomDeploy"},
+		// Every target is validated, the archive is uploaded once (to the first
+		// target), and one StartCustomDeploy carries every environment ID.
+		{name: "multi-target", pat: validEnvironmentFixtureToken(t), to: "parityapp.develop,parityapp.production"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,6 +120,12 @@ func TestDeployTokenIndependentOfEnvironmentPAT(t *testing.T) {
 							}
 							switch op.OperationName {
 							case "ValidateCustomDeployAccess":
+								// Node inlines app/env in the query text and Go sends
+								// them as variables, so match the env in the raw body.
+								if bytes.Contains(body, []byte("production")) {
+									fmt.Fprint(w, `{"data":{"validateCustomDeployAccess":{"success":true,"appId":42,"envId":8,"envType":"production","envUniqueLabel":"production","primaryDomainName":"prod.example.com","launched":true}}}`)
+									return
+								}
 								fmt.Fprint(w, `{"data":{"validateCustomDeployAccess":{"success":true,"appId":42,"envId":7,"envType":"develop","envUniqueLabel":"develop","primaryDomainName":"example.com","launched":false}}}`)
 							case "StartCustomDeploy":
 								deploy = op.Variables
@@ -162,6 +173,15 @@ func TestDeployTokenIndependentOfEnvironmentPAT(t *testing.T) {
 						env = slices.DeleteFunc(env, func(v string) bool { return strings.HasPrefix(v, "VIP_CLI_TOKEN=") })
 					}
 					args := []string{"app", "deploy", path, "--app=parityapp", "--env=develop", "--message=CI release"}
+					wantSteps := []string{"ValidateCustomDeployAccess", "presign", "upload", "StartCustomDeploy"}
+					wantEnvironmentIDs := []any{float64(7)}
+					wantDeploymentURLs := []string{"https://dashboard.wpvip.com/apps/42/develop/code/deployments"}
+					if tc.to != "" {
+						args = []string{"app", "deploy", path, "--to=" + tc.to, "--message=CI release"}
+						wantSteps = []string{"ValidateCustomDeployAccess", "ValidateCustomDeployAccess", "presign", "upload", "StartCustomDeploy"}
+						wantEnvironmentIDs = []any{float64(7), float64(8)}
+						wantDeploymentURLs = append(wantDeploymentURLs, "https://dashboard.wpvip.com/apps/42/production/code/deployments")
+					}
 					args = append(args, "--skip-confirmation")
 					result, err := Run(RunSpec{Binary: runtime.bin, Argv: args, Env: env})
 					if err != nil {
@@ -169,7 +189,6 @@ func TestDeployTokenIndependentOfEnvironmentPAT(t *testing.T) {
 					}
 					mu.Lock()
 					defer mu.Unlock()
-					wantSteps := []string{"ValidateCustomDeployAccess", "presign", "upload", "StartCustomDeploy"}
 					if tc.failAt != "" {
 						count := slices.Index(wantSteps, tc.failAt) + 1
 						if result.ExitCode == 0 || strings.Contains(result.Stdout, "has been sent for deployment") || strings.Contains(result.Stderr, "VIP_CLI_TOKEN") {
@@ -183,14 +202,25 @@ func TestDeployTokenIndependentOfEnvironmentPAT(t *testing.T) {
 					if result.ExitCode != 0 || !strings.Contains(result.Stdout, "has been sent for deployment") {
 						t.Fatalf("exit=%d stdout=%q stderr=%q", result.ExitCode, result.Stdout, result.Stderr)
 					}
-					if !reflect.DeepEqual(steps, []string{"ValidateCustomDeployAccess", "presign", "upload", "StartCustomDeploy"}) {
+					if !reflect.DeepEqual(steps, wantSteps) {
 						t.Fatalf("unexpected deployment sequence: %v", steps)
+					}
+					for _, url := range wantDeploymentURLs {
+						if !strings.Contains(result.Stdout, url) {
+							t.Errorf("missing deployment link %s in stdout: %q", url, result.Stdout)
+						}
+					}
+					if len(wantDeploymentURLs) > 1 && !strings.Contains(result.Stdout, fmt.Sprintf("has been sent for deployment to %d environments.", len(wantDeploymentURLs))) {
+						t.Errorf("missing multi-environment summary in stdout: %q", result.Stdout)
 					}
 					input, ok := deploy["input"].(map[string]any)
 					if !ok {
 						t.Fatalf("missing deployment input: %v", deploy)
 					}
-					if input["id"] != float64(42) || input["environmentId"] != float64(7) || input["checksum"] != checksum || input["deployMessage"] != "CI release" || input["basename"] != presign["basename"] {
+					// One environment is sent as a one-item environmentIds list; the
+					// deprecated environmentId is not sent.
+					_, hasEnvironmentID := input["environmentId"]
+					if input["id"] != float64(42) || !reflect.DeepEqual(input["environmentIds"], wantEnvironmentIDs) || hasEnvironmentID || input["checksum"] != checksum || input["deployMessage"] != "CI release" || input["basename"] != presign["basename"] {
 						t.Errorf("deployment payload changed: %v; presign: %v", input, presign)
 					}
 					if presign["appId"] != float64(42) || presign["envId"] != float64(7) {

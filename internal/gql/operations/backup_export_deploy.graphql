@@ -103,7 +103,15 @@ mutation GenerateLiveBackupCopyDownloadURL($input: AppEnvironmentLiveBackupCopyD
   }
 }
 
-mutation StartCustomDeploy($input: AppEnvironmentCustomDeployInput) {
+# The CLI sends environmentIds (a one-item list for a single environment), like
+# the Node CLI. Omit the deprecated environmentId rather than sending null. The
+# $input variable is on its own line so the for-directives attach to the
+# operation, not $input.
+# @genqlient(for: "AppEnvironmentCustomDeployInput.environmentId", omitempty: true)
+# @genqlient(for: "AppEnvironmentCustomDeployInput.environmentIds", omitempty: true)
+mutation StartCustomDeploy(
+  $input: AppEnvironmentCustomDeployInput
+) {
   startCustomDeploy(input: $input) {
     success
     message
