@@ -329,7 +329,9 @@ var surfaceDifferentialExclusions = map[string]string{
 		"presigned URL derived from the response; the mock's presign endpoint is written for " +
 		"vip-next's request shape only. Converting needs Node's upload contract mirrored " +
 		"first — a real piece of work, not a fixture tweak.",
-	"app-deploy-multi-target-completed": "same Node upload-contract gap as app-deploy-completed.",
+	"app-deploy-multi-target-completed": "same Node upload-contract gap as app-deploy-completed. " +
+		"The multi-target deploy is compared across both runtimes in " +
+		"TestDeployTokenIndependentOfEnvironmentPAT/multi-target, whose mock serves Node's upload contract.",
 	"sync-baseline": "argv is not valid for Node: `vip @app.env sync --skip-confirmation` exits " +
 		"1 with `The option \"skip-confirmation\" is unknown` (observed). Node's confirmation " +
 		"gate is `requireConfirm`, which registers `--force` and nothing else " +
