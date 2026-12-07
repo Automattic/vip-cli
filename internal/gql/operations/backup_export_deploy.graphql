@@ -129,3 +129,10 @@ mutation ValidateCustomDeployAccess($input: ValidateCustomDeployAccessInput!) {
     launched
   }
 }
+
+mutation GenerateCustomDeployAccess($input: GenerateCustomDeployAccessInput) {
+  generateCustomDeployAccess(input: $input) {
+    token
+    expiresAt
+  }
+}

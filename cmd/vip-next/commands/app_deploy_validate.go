@@ -36,11 +36,12 @@ func runAppDeployValidate(cmd *cobra.Command, args []string) error {
 	}
 
 	debuglog.Printf(cmd.Context(), "@automattic/vip:bin:vip-app-deploy-validate", "Validating file...")
-	if err := customdeploy.ValidateFile(meta, 0); err != nil {
+	track := fileTracker(lookupRootFlag(cmd, "app"), lookupRootFlag(cmd, "env"))
+	if err := validateDeployFile(meta, track); err != nil {
 		return err
 	}
 
-	trackEvent("deploy_validate_app_command_execute", nil)
+	track("deploy_validate_app_command_execute", nil)
 
 	// vip-app-deploy-validate.ts:42 — .zip goes through the zip
 	// validator; everything else (tar.gz/tgz) through the tar validator.

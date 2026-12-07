@@ -121,7 +121,9 @@ type telemetryLoginTracker struct {
 }
 
 func (a telemetryLoginTracker) Track(name string, props map[string]any) {
-	a.Tracker.TrackEvent(name, props)
+	if a.Tracker != nil {
+		a.Tracker.TrackEvent(name, props)
+	}
 }
 
 func productionRunDeps(tracker *telemetry.Tracker) runDeps {

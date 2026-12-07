@@ -98,9 +98,13 @@ async function runLoginFlow() {
 
 	const { default: open } = await import( 'open' );
 
-	open( tokenURL, { wait: false } );
-
-	await trackEvent( 'login_command_browser_opened' );
+	try {
+		await open( tokenURL, { wait: false } );
+		await trackEvent( 'login_command_browser_opened' );
+	} catch {
+		// The URL is already displayed. Keep accepting a manually retrieved token.
+		await trackEvent( 'login_command_browser_error', { error: 'Browser launch failed' } );
+	}
 
 	const { token: tokenInput } = await prompt( {
 		type: 'password',

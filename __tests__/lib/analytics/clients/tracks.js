@@ -1,5 +1,6 @@
 import Tracks from '../../../../src/lib/analytics/clients/tracks';
 import * as apiConfig from '../../../../src/lib/cli/apiConfig';
+import env from '../../../../src/lib/env';
 import { getUndiciMockPool, resetUndiciMockAgent } from '../../../../test-utils/undici-mock';
 
 describe( 'lib/analytics/tracks', () => {
@@ -76,6 +77,9 @@ describe( 'lib/analytics/tracks', () => {
 				[ 'events[0][_en]', 'prefix_clickButton' ],
 				[ 'events[0][buttonName]', 'deploy' ],
 				[ 'events[0][is_vip]', 'true' ],
+				[ 'events[0][cli_version]', env.app.version ],
+				[ 'events[0][cli_runtime]', 'node' ],
+				[ 'events[0][cli_runtime_version]', process.versions.node ],
 			] );
 		} );
 
@@ -102,7 +106,37 @@ describe( 'lib/analytics/tracks', () => {
 			expect( eventParams ).toEqual( [
 				[ 'events[0][_en]', 'existingprefix_clickButton' ],
 				[ 'events[0][is_vip]', 'true' ],
+				[ 'events[0][cli_version]', env.app.version ],
+				[ 'events[0][cli_runtime]', 'node' ],
+				[ 'events[0][cli_runtime_version]', process.versions.node ],
 			] );
+		} );
+
+		it( 'still sends the event if the staff lookup fails', async () => {
+			jest.spyOn( apiConfig, 'checkIfUserIsVip' ).mockRejectedValueOnce( new Error( 'offline' ) );
+			const client = new Tracks( 123, 'vip', 'vip_cli_', env );
+			const send = jest.spyOn( client, 'send' ).mockResolvedValue( false );
+			await client.trackEvent( 'whoami_command_error' );
+			expect( send ).toHaveBeenCalledWith(
+				expect.objectContaining( { 'events[0][is_vip]': false } )
+			);
+		} );
+
+		it( 'protects version fields from command props', async () => {
+			const client = new Tracks( 123, 'vip', 'vip_cli_', env );
+			const send = jest.spyOn( client, 'send' ).mockResolvedValue( false );
+			await client.trackEvent( '_alias_user', {
+				cli_version: 'wrong',
+				cli_runtime: 'wrong',
+				cli_runtime_version: 'wrong',
+			} );
+			expect( send ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					'events[0][cli_version]': env.app.version,
+					'events[0][cli_runtime]': 'node',
+					'events[0][cli_runtime_version]': process.versions.node,
+				} )
+			);
 		} );
 
 		it( 'should not reject promise when tracking fails', async () => {

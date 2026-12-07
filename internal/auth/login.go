@@ -92,7 +92,7 @@ func (l *LoginFlow) Run() (*Token, error) {
 	}
 
 	if err := l.OpenURL(TokenURL); err != nil {
-		l.track("login_command_browser_error", map[string]any{"error": err.Error()})
+		l.track("login_command_browser_error", map[string]any{"error": "Browser launch failed"})
 	} else {
 		l.track("login_command_browser_opened", nil)
 	}

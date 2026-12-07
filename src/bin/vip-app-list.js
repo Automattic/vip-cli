@@ -55,7 +55,7 @@ command( { format: true, usage: baseUsage } )
 			const message = err.toString();
 
 			await trackEvent( 'app_list_command_fetch_error', {
-				error: message,
+				error: 'App list request failed',
 			} );
 
 			console.log( 'Failed to fetch apps: %s', message );

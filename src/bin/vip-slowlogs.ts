@@ -185,6 +185,7 @@ export const appQuery = `
 	}
 	organization {
 		id
+		salesforceId
 		name
 	}
 `;

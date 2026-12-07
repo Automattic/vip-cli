@@ -61,10 +61,12 @@ var nodeShortFlags = map[string]map[string]string{
 	// src/bin/vip-slowlogs.ts:199 — format:true in the factory, then limit.
 	"vip-next slowlogs": {"app": "a", "env": "e", "format": "f", "limit": "l"},
 
-	"vip-next app":                 {"format": "f"}, // src/bin/vip-app.js
-	"vip-next app list":            {"format": "f"}, // src/bin/vip-app-list.js
-	"vip-next app deploy":          {"message": "m", "skip-confirmation": "s", "force": "f", "app": "a", "env": "e", "to": "t"},
-	"vip-next app deploy validate": {}, // src/bin/vip-app-deploy-validate.ts
+	"vip-next app":                       {"format": "f"}, // src/bin/vip-app.js
+	"vip-next app deploy-token":          {},
+	"vip-next app deploy-token generate": {"app": "a", "env": "e", "format": "f"},
+	"vip-next app list":                  {"format": "f"}, // src/bin/vip-app-list.js
+	"vip-next app deploy":                {"message": "m", "skip-confirmation": "s", "force": "f", "app": "a", "env": "e", "to": "t"},
+	"vip-next app deploy validate":       {}, // src/bin/vip-app-deploy-validate.ts
 
 	"vip-next config":                 {},
 	"vip-next config envvar":          {},

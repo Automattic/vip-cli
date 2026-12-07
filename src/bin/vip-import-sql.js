@@ -166,7 +166,10 @@ export async function gates( app, env, fileNameOrURL, isUrl = false, md5 = null 
 
 	if ( ! isUrl ) {
 		const fileName = fileNameOrURL;
-		const fileMeta = await getFileMeta( fileName );
+		const fileMeta = await getFileMeta( fileName ).catch( async error => {
+			await track( 'import_sql_command_error', { error_type: 'sqlfile-unreadable' } );
+			throw error;
+		} );
 
 		try {
 			// Extract base file name and exit if it contains unsafe character
@@ -624,7 +627,7 @@ command( {
 			);
 
 			if ( ! approved ) {
-				await trackEventWithEnv( 'search_replace_in_place_cancelled', {
+				await track( 'search_replace_in_place_cancelled', {
 					is_import: true,
 					in_place: opts.inPlace,
 				} );
@@ -667,24 +670,26 @@ Processing the SQL import for your environment...
 
 		progressTracker.startPrinting( setProgressTrackerPrefixAndSuffix );
 
-		// Run Search and Replace if the --search-replace flag was provided (local files only)
-		if ( ! isUrl && searchReplace && searchReplace.length ) {
+		// The server processes pairs on the uploaded original. Only run a local
+		// pass when the user asked to rewrite the input or save a separate copy.
+		if ( ! isUrl && searchReplace?.length ) {
 			progressTracker.stepRunning( 'replace' );
 
-			const { outputFileName } = await searchAndReplace( fileNameOrURL, searchReplace, {
-				isImport: true,
-				inPlace: opts.inPlace,
-				output: opts.output ?? true,
-				batchMode: true,
-			} );
+			if ( opts.inPlace || opts.output ) {
+				const { outputFileName } = await searchAndReplace( fileNameOrURL, searchReplace, {
+					isImport: true,
+					inPlace: opts.inPlace,
+					output: opts.output ?? true,
+					batchMode: true,
+				} );
 
-			if ( typeof outputFileName !== 'string' ) {
-				progressTracker.stepFailed( 'replace' );
-				return failWithError(
-					'Unable to determine location of the intermediate search and replace file.'
-				);
+				if ( typeof outputFileName !== 'string' ) {
+					progressTracker.stepFailed( 'replace' );
+					return failWithError(
+						'Unable to determine location of the intermediate search and replace file.'
+					);
+				}
 			}
-
 			progressTracker.stepSuccess( 'replace' );
 		} else {
 			progressTracker.stepSkipped( 'replace' );

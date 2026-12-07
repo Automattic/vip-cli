@@ -118,16 +118,15 @@ interface ValidationResult {
 export const validateImportFileExtension = ( filename: string ): void => {
 	const ext = path.extname( filename ).toLowerCase();
 	if ( ! [ '.sql', '.gz' ].includes( ext ) ) {
-		exit.withError( 'Invalid file extension. Please provide a .sql or .gz file.' );
+		throw new Error( 'Invalid file extension. Please provide a .sql or .gz file.' );
 	}
 };
 
 export function validateFilename( filename: string ) {
 	const re = /^[a-z0-9\-_.]+$/i;
 
-	// Exits if filename contains anything outside a-z A-Z - _ .
 	if ( ! re.test( filename ) ) {
-		exit.withError(
+		throw new Error(
 			'Error: The characters used in the name of a file for import are limited to [0-9,a-z,A-Z,-,_,.]'
 		);
 	}
@@ -489,7 +488,8 @@ const postValidation = async ( options: ValidationOptions ): Promise< void > => 
 	if ( problemsFound > 0 ) {
 		await trackEvent( 'import_validate_sql_command_failure', {
 			is_import: options.isImport,
-			error: errorSummary,
+			// Tracks uses a flat form. A nested object would be sent as an empty value.
+			error: JSON.stringify( errorSummary, Object.keys( errorSummary ).sort() ),
 		} );
 
 		const errorOutput: string[] = [];

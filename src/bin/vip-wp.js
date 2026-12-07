@@ -406,6 +406,52 @@ const examples = [
 	},
 ];
 
+// A second positional argument can be PHP, a URL, or a credential. Only
+// report recognized command names. Keep in sync with wpCommandForAnalytics in Go.
+function wpCommandForAnalytics( args ) {
+	if ( ! args.length ) {
+		return '';
+	}
+	const [ group, action ] = args;
+	if (
+		[
+			'option',
+			'post',
+			'user',
+			'plugin',
+			'theme',
+			'site',
+			'term',
+			'comment',
+			'core',
+			'cache',
+			'db',
+			'cron',
+		].includes( group ) &&
+		[
+			'list',
+			'get',
+			'set',
+			'add',
+			'delete',
+			'update',
+			'create',
+			'activate',
+			'deactivate',
+			'install',
+			'status',
+			'version',
+			'flush',
+			'check',
+			'search',
+			'event',
+		].includes( action )
+	) {
+		return requoteArgs( [ group, action ] ).join( ' ' );
+	}
+	return 'other';
+}
+
 commandWrapper( {
 	wildcardCommand: true,
 	appContext: true,
@@ -421,8 +467,7 @@ commandWrapper( {
 		const quotedArgs = requoteArgs( args );
 		const cmd = quotedArgs.join( ' ' );
 
-		// Store only the first 2 parts of command to avoid recording secrets. Can be tweaked
-		const commandForAnalytics = quotedArgs.slice( 0, 2 ).join( ' ' );
+		const commandForAnalytics = wpCommandForAnalytics( args );
 
 		const {
 			id: appId,

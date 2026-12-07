@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -23,11 +24,12 @@ import (
 type devEnvTelemetryKey struct{}
 
 type devEnvTelemetryState struct {
-	name     string
-	args     []string
-	info     map[string]any
-	started  time.Time
-	canceled bool
+	name      string
+	args      []string
+	info      map[string]any
+	started   time.Time
+	canceled  bool
+	syncError map[string]any
 }
 
 var devEnvEventNames = map[string]string{
@@ -75,7 +77,11 @@ func installDevEnvTelemetry(root *cobra.Command) {
 								return err
 							}
 							props := devEnvTrackingCopy(state.info)
-							props["failure"] = telemetry.ScrubErrorText(err.Error())
+							if state.syncError != nil {
+								maps.Copy(props, state.syncError)
+							} else {
+								props["failure"] = devEnvFailure(path, err)
+							}
 							trackEvent(name+"error", props)
 							return err
 						}
@@ -92,6 +98,26 @@ func installDevEnvTelemetry(root *cobra.Command) {
 		}
 	}
 	visit(root, "")
+}
+
+// Execution and environment-variable errors can echo command arguments and
+// values. Use the same bounded failure labels as the corresponding Node bins.
+func devEnvFailure(path string, err error) string {
+	switch path {
+	case "exec", "shell", "envvar set":
+		return "Command failed"
+	case "stop":
+		return "Failed to stop environment"
+	case "purge":
+		return "Failed to purge environments"
+	case "envvar get", "envvar delete":
+		if _, ok := errors.AsType[*missingEnvVarError](err); ok {
+			return "Environment variable not found"
+		}
+		return "Command failed"
+	default:
+		return telemetry.ScrubErrorText(err.Error())
+	}
 }
 
 func devEnvAllFlag(cmd *cobra.Command) bool {
@@ -262,4 +288,12 @@ func devEnvSnakeCase(key string) string {
 		}
 	}
 	return b.String()
+}
+
+// Keep stage metadata separate from the base properties. The wrapper sends it
+// only if the operation fails, once, without raw errors or signed URLs.
+func devEnvSyncStage(cmd *cobra.Command, kind, dumpType string, live bool) {
+	if state := devEnvTrackingState(cmd); state != nil {
+		state.syncError = map[string]any{"error_type": kind, "sqldump_type": dumpType, "live_backup_copy": live}
+	}
 }

@@ -102,6 +102,18 @@ describe( 'WPCommand', () => {
 	} );
 
 	describe( 'run', () => {
+		it( 'records one categorized trigger failure without server text or command arguments', async () => {
+			triggerWPCLIMutationMock.mockRejectedValueOnce( new Error( 'private-input' ) );
+			await expect( cmd.run( 'eval private-input', { command: 'other' } ) ).rejects.toThrow(
+				'Process exited with code: 1'
+			);
+			expect( mockTracker ).toHaveBeenCalledTimes( 1 );
+			expect( mockTracker ).toHaveBeenCalledWith( 'error', {
+				command: 'other',
+				error: 'trigger_failed',
+			} );
+		} );
+
 		it( 'should pass the correct arguments to the SSH connection when executing a command', async () => {
 			const dummyStream = new PassThrough();
 			const sigintListeners = process.listenerCount( 'SIGINT' );

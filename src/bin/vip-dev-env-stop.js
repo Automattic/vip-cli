@@ -69,6 +69,7 @@ command( {
 
 		await trackEvent( 'dev_env_stop_command_execute', trackingInfo );
 
+		let failed = false;
 		for ( const slug of environments ) {
 			try {
 				// eslint-disable-next-line no-await-in-loop
@@ -85,21 +86,17 @@ command( {
 				}
 
 				process.exitCode = 1;
-				const errorTrackingInfo = {
-					...trackingInfo,
-					failure: err.message,
-					stack: err.stack,
-				};
-
-				// trackEvent does not throw
-				// eslint-disable-next-line no-await-in-loop
-				await trackEvent( 'dev_env_stop_command_error', errorTrackingInfo );
-
+				failed = true;
 				console.error( chalk.red( 'Error:' ), err.message.replace( 'ERROR: ', '' ) );
 			}
 		}
 
-		if ( process.exitCode === 0 ) {
+		if ( failed ) {
+			await trackEvent( 'dev_env_stop_command_error', {
+				...trackingInfo,
+				failure: 'Failed to stop environment',
+			} );
+		} else {
 			await trackEvent( 'dev_env_stop_command_success', trackingInfo );
 		}
 	} );

@@ -60,7 +60,7 @@ func runEnvvarDelete(cmd *cobra.Command, args []string) error {
 	// before any validation.
 	name := strings.ToUpper(strings.TrimSpace(args[0]))
 
-	trackEvent("envvar_delete_command_execute", map[string]any{"variable_name": name})
+	props := envvarTrackingInfo(cmd, ae, "delete", name)
 
 	// Production prod-gate (inline because the message interpolates name + app).
 	skipConfirm, _ := cmd.Flags().GetBool("skip-confirmation")
@@ -68,7 +68,7 @@ func runEnvvarDelete(cmd *cobra.Command, args []string) error {
 		msg := fmt.Sprintf("Are you sure you want to delete the environment variable %s on %s for site %s?", name, formatEnvironment(ae.Env.Type), ae.App.Name)
 		ok, err := appctx.Confirm(cmd, msg, false)
 		if errors.Is(err, appctx.ErrNonInteractive) || (err == nil && !ok) {
-			trackEvent("envvar_delete_command_cancelled", nil)
+			trackEvent("wpcli_confirm_cancel", props)
 			fmt.Fprintln(cmd.OutOrStdout(), "Command cancelled")
 			return nil
 		}
@@ -77,10 +77,11 @@ func runEnvvarDelete(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	trackEvent("envvar_delete_command_execute", props)
 	debuglog.Printf(cmd.Context(), "@automattic/vip:bin:config:envvar", "Request: Delete environment variable %q for app_id=%d env_id=%d", name, ae.App.ID, ae.Env.ID)
 	if err := envvar.ValidateName(name); err != nil {
 		fmt.Fprintln(cmd.OutOrStdout(), color.RedString(err.Error()))
-		trackEvent("envvar_delete_command_error", map[string]any{"error": "invalid_name"})
+		trackEvent("envvar_delete_invalid_name", props)
 		return exit.Handled(err)
 	}
 
@@ -92,7 +93,7 @@ func runEnvvarDelete(cmd *cobra.Command, args []string) error {
 		typed, err := appctx.Input(cmd, fmt.Sprintf("Type %s to confirm deletion:", name), "")
 		if errors.Is(err, appctx.ErrNonInteractive) || (err == nil && typed != name) {
 			fmt.Fprintln(cmd.OutOrStdout(), color.YellowString("Command cancelled by user."))
-			trackEvent("envvar_delete_user_cancelled_input", nil)
+			trackEvent("envvar_delete_user_cancelled_input", props)
 			return nil
 		}
 		if err != nil {
@@ -103,7 +104,7 @@ func runEnvvarDelete(cmd *cobra.Command, args []string) error {
 		ok, err := appctx.Confirm(cmd, msg, false)
 		if errors.Is(err, appctx.ErrNonInteractive) || (err == nil && !ok) {
 			fmt.Fprintln(cmd.OutOrStdout(), color.YellowString("Command cancelled by user."))
-			trackEvent("envvar_delete_user_cancelled_confirmation", nil)
+			trackEvent("envvar_delete_user_cancelled_confirmation", props)
 			return nil
 		}
 		if err != nil {
@@ -117,11 +118,11 @@ func runEnvvarDelete(cmd *cobra.Command, args []string) error {
 	reloadManifest, _ := envvar.PromptForReloadManifest(cmd, ae.App.TypeId, skipConfirm)
 
 	if err := envvar.Delete(cmd.Context(), cfg.GQLClient, ae.App.ID, ae.Env.ID, name, reloadManifest); err != nil {
-		trackEvent("envvar_delete_command_error", map[string]any{"error": err.Error()})
+		trackConfigError("envvar_delete_mutation_error", props, err.Error())
 		return err
 	}
 
-	trackEvent("envvar_delete_command_success", map[string]any{"variable_name": name})
+	trackEvent("envvar_delete_command_success", props)
 	fmt.Fprintln(cmd.OutOrStdout(),
 		color.GreenString(fmt.Sprintf(`Successfully deleted environment variable "%s"`, name)))
 

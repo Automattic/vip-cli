@@ -11,3 +11,9 @@ query Me {
     }
   }
 }
+
+query IsVIP {
+  me {
+    isVIP
+  }
+}

@@ -12,6 +12,7 @@ func WithRequiredArgs(n int) Middleware {
 	return func(next RunFunc) RunFunc {
 		return func(cmd *cobra.Command, args []string) error {
 			if len(args) != n {
+				Track(cmd, "command_validation_error", "Missing required arg")
 				word := "arguments"
 				if n == 1 {
 					word = "argument"

@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"fmt"
+	"maps"
 	"os"
 )
 
@@ -25,6 +26,12 @@ func (t *Tracker) TrackEvent(name string, props map[string]any) {
 	if t.Disabled || isDoNotTrack() || t.Client == nil {
 		return
 	}
+	// Command failures can include home directories or presigned URLs.
+	// Never mutate the caller's base props reused by a subsequent event.
+	if message, ok := props["error"].(string); ok {
+		props = maps.Clone(props)
+		props["error"] = ScrubErrorText(message)
+	}
 	_ = t.Client.TrackEvent(name, props)
 }
 
@@ -40,7 +47,7 @@ func (t *Tracker) AliasUser(vipUserID int64) {
 		prevID, _ = t.UUIDStore.Get()
 	}
 	t.TrackEvent("_alias_user", map[string]any{
-		"_ui":    vipUserID,
+		"ui":     vipUserID,
 		"_ut":    TracksUserType,
 		"anonid": prevID,
 	})

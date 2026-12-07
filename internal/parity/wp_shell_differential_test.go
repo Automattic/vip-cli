@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -738,7 +739,13 @@ func testShellSignal(t *testing.T, rig *differentialRig, scenario *Scenario, act
 	if err := pty.Setsize(master, &pty.Winsize{Rows: 24, Cols: 100}); err != nil {
 		t.Fatal(err)
 	}
-	before, err := term.GetState(int(slave.Fd()))
+	// macOS invalidates the slave's terminal ioctls when its session leader
+	// exits. The master still exposes the same terminal state after Wait.
+	terminal := slave
+	if runtime.GOOS == "darwin" {
+		terminal = master
+	}
+	before, err := term.GetState(int(terminal.Fd()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -766,7 +773,7 @@ func testShellSignal(t *testing.T, rig *differentialRig, scenario *Scenario, act
 			t.Fatalf("remote stdin was not opened: %v\noutput: %q", ctx.Err(), output.String())
 		}
 	}
-	during, err := term.GetState(int(slave.Fd()))
+	during, err := term.GetState(int(terminal.Fd()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -785,7 +792,7 @@ func testShellSignal(t *testing.T, rig *differentialRig, scenario *Scenario, act
 	case <-ctx.Done():
 		t.Fatalf("Go shell did not stop after %s: %v\noutput: %q", sig, ctx.Err(), output.String())
 	}
-	after, err := term.GetState(int(slave.Fd()))
+	after, err := term.GetState(int(terminal.Fd()))
 	if err != nil {
 		t.Fatal(err)
 	}

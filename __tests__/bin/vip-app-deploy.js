@@ -81,8 +81,7 @@ describe( 'vip-app-deploy', () => {
 		it.each( [ '$t2.tar.gz', 'vip-go!!skeleton.zip', '1-(vip).tgz' ] )(
 			'fails if the deploy file has has invalid characters',
 			async basename => {
-				validateFilename( basename );
-				expect( exitSpy ).toHaveBeenCalledWith(
+				expect( () => validateFilename( basename ) ).toThrow(
 					`Filename ${ basename } contains disallowed characters: [0-9,a-z,A-Z,-,_,.]`
 				);
 			}
@@ -91,8 +90,7 @@ describe( 'vip-app-deploy', () => {
 		it.each( [ 'test-repo.rar', 'vip-go-skeleton.sql', 'vip.test' ] )(
 			'fails if the deploy file has an invalid extension',
 			async basename => {
-				validateDeployFileExt( basename );
-				expect( exitSpy ).toHaveBeenCalledWith(
+				expect( () => validateDeployFileExt( basename ) ).toThrow(
 					'Invalid file extension. Please provide a .zip, .tar.gz, or a .tgz file.'
 				);
 			}

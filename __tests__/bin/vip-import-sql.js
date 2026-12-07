@@ -7,13 +7,22 @@ import {
 	promptToContinue,
 	parseHeaders,
 } from '../../src/bin/vip-import-sql';
+import command from '../../src/lib/cli/command';
 import * as exit from '../../src/lib/cli/exit';
+import { confirm } from '../../src/lib/cli/prompt';
+import { searchAndReplace } from '../../src/lib/search-and-replace';
+import { trackEventWithEnv } from '../../src/lib/tracker';
+import { uploadImportFileToS3 } from '../../src/lib/client-file-uploader';
+
+jest.mock( '../../src/lib/cli/prompt', () => ( { confirm: jest.fn() } ) );
 
 jest.mock( '../../src/lib/tracker' );
+jest.mock( '../../src/lib/search-and-replace' );
 jest.mock( '../../src/lib/validations/site-type' );
 jest.mock( '../../src/lib/validations/is-multi-site' );
 jest.mock( '../../src/lib/api/feature-flags' );
 jest.mock( '../../src/lib/client-file-uploader', () => ( {
+	uploadImportFileToS3: jest.fn(),
 	getFileMeta: jest.fn().mockResolvedValue( {
 		basename: 'test.sql',
 		fileName: 'test.sql',
@@ -69,7 +78,10 @@ jest.mock( 'enquirer', () => ( {
 
 jest.mock( '../../src/lib/cli/command', () => {
 	const commandMock = {
-		argv: () => commandMock,
+		argv: ( args, handler ) => {
+			commandMock.run = handler;
+			return commandMock;
+		},
 		examples: () => commandMock,
 		option: () => commandMock,
 		command: () => commandMock,
@@ -168,6 +180,61 @@ describe( 'vip-import-sql', () => {
 		} );
 
 		describe( 'file imports', () => {
+			it.each( [
+				[ {}, false ],
+				[ { output: 'copy.sql' }, true ],
+				[ { inPlace: true }, true ],
+			] )(
+				'only rewrites locally for an explicit output or in-place request %j',
+				async ( flags, local ) => {
+					enquirer.prompt.mockResolvedValueOnce( { confirmedDomain: '#7' } );
+					if ( flags.inPlace ) {
+						confirm.mockResolvedValueOnce( true );
+					}
+					if ( local ) {
+						searchAndReplace.mockResolvedValueOnce( { outputFileName: 'copy.sql' } );
+					}
+					uploadImportFileToS3.mockRejectedValueOnce( new Error( 'stop at upload' ) );
+					await expect(
+						command().run( [ 'test.sql' ], {
+							app: opts.app,
+							env: { ...opts.env, id: 7, appId: 42 },
+							skipValidate: true,
+							searchReplace: 'from,to',
+							...flags,
+						} )
+					).rejects.toThrow( 'stop at upload' );
+					expect( searchAndReplace ).toHaveBeenCalledTimes( Number( local ) );
+					expect( uploadImportFileToS3 ).toHaveBeenCalledWith(
+						expect.objectContaining( {
+							fileMeta: expect.objectContaining( { fileName: 'test.sql' } ),
+						} )
+					);
+				}
+			);
+
+			it( 'tracks a declined in-place rewrite against the selected environment', async () => {
+				enquirer.prompt.mockResolvedValueOnce( { confirmedDomain: '#7' } );
+				confirm.mockResolvedValueOnce( false );
+				process.exit.mockImplementationOnce( () => {
+					throw new Error( 'cancelled' );
+				} );
+				await expect(
+					command().run( [ 'test.sql' ], {
+						app: opts.app,
+						env: { ...opts.env, id: 7, appId: 42 },
+						skipValidate: true,
+						inPlace: true,
+					} )
+				).rejects.toThrow( 'cancelled' );
+				expect( trackEventWithEnv ).toHaveBeenLastCalledWith(
+					42,
+					7,
+					'search_replace_in_place_cancelled',
+					{ is_import: true, in_place: true }
+				);
+			} );
+
 			it( 'fails if the import file has an invalid extension', async () => {
 				const invalidFilePath = path.join(
 					process.cwd(),

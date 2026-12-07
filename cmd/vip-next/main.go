@@ -11,11 +11,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/spf13/cobra"
@@ -58,28 +61,7 @@ func run(argv []string) error {
 	if tracker == nil {
 		tracker = &telemetry.Tracker{Disabled: true}
 	}
-	exit.RegisterErrorHook(cliErrorHook(tracker))
 	return runWithDeps(argv, productionRunDeps(tracker))
-}
-
-// cliErrorHook builds the exit hook that reports a failed invocation to
-// analytics.
-//
-// NOTE FOR REVIEW — this event has no Node counterpart. The Node CLI registers
-// no error hook and never sends error text anywhere, so everything this posts
-// to public-api.wordpress.com is surface the Go rewrite added. Errors here
-// routinely interpolate absolute local paths, and at least one path (a failed
-// presigned download) used to interpolate a live credential, so the text is
-// scrubbed before it leaves. See telemetry.ScrubErrorText for what goes.
-//
-// Scrubbing is the conservative fix. Deleting the hook is the parity-strict
-// one; that call belongs to the repo owner, not to this change.
-func cliErrorHook(tracker *telemetry.Tracker) func(error) {
-	return func(err error) {
-		tracker.TrackEvent("cli_error", map[string]any{
-			"error": telemetry.ScrubErrorText(err.Error()),
-		})
-	}
 }
 
 func runWithDeps(argv []string, deps runDeps) error {
@@ -123,7 +105,12 @@ func runWithDeps(argv []string, deps runDeps) error {
 		rootRef.SetArgs(prepareArgs(rootRef, rewritten))
 		finish := installUpdateNotifier(rootRef, deps.StartUpdateNotice)
 		defer finish()
-		return rootRef.Execute()
+		cmd, err := rootRef.ExecuteContextC(appctx.WithEventTracker(context.Background(), deps.Tracker))
+		// Cobra rejects unknown root commands in Find, before Args or flag hooks run.
+		if cmd == rootRef && err != nil && strings.HasPrefix(err.Error(), "unknown command ") {
+			appctx.Track(rootRef, "command_validation_error", "Invalid subcommand")
+		}
+		return err
 	}
 
 	// Auth bypass: if argv doesn't qualify, require a valid token. Use the
@@ -179,7 +166,9 @@ func configureAuthenticated(
 	rechallengeRunner := &rechallenge.Runner{
 		Client:     &rechallenge.Client{APIHost: apiHost, BearerToken: session.Raw},
 		TokenCache: elevatedCache,
+		Tracker:    telemetryLoginTracker{Tracker: tracker},
 	}
+	configureStaffLookup(tracker, apiHost, session.Raw)
 	// On logout (or any token Delete) clear the elevated-token cache.
 	session.Store.OnDelete = elevatedCache.ClearAll
 
@@ -245,6 +234,9 @@ func configureBypassed(apiHost string, store *auth.Store, tracker *telemetry.Tra
 		gql.NewErrorMiddleware(gql.ErrorConfig{ExitOnError: true}),
 		gql.NewRetryMiddleware(gql.RetryConfig{}),
 	}
+	if tok, parseErr := auth.ParseToken(raw); parseErr == nil && tok.Valid() {
+		configureStaffLookup(tracker, apiHost, raw)
+	}
 	patMiddleware := middleware
 	if err != nil && auth.EnvironmentTokenConfigured() {
 		// Bypassing the login prompt must not hide an explicitly configured
@@ -268,6 +260,25 @@ func configureBypassed(apiHost string, store *auth.Store, tracker *telemetry.Tra
 		GQLClient:    gqlClient,
 		Tracker:      tracker,
 		AppCtxConfig: appctx.AppContextConfig{Client: gqlClient},
+	})
+}
+
+// Resolve the staff flag lazily once per session. This metadata request must
+// never trigger a login, retry, step-up flow or process exit.
+func configureStaffLookup(tracker *telemetry.Tracker, host, token string) {
+	if tracker == nil || tracker.Disabled || token == "" {
+		return
+	}
+	client, ok := tracker.Client.(*telemetry.TracksClient)
+	if !ok {
+		return
+	}
+	client.IsVIP = sync.OnceValue(func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		api := graphql.NewClient(host+"/graphql", gql.NewClient(gql.Config{APIHost: host, Token: token}))
+		res, err := gql.IsVIP(ctx, api)
+		return err == nil && res != nil && res.Me != nil && res.Me.IsVIP != nil && *res.Me.IsVIP
 	})
 }
 

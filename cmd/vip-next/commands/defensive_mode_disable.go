@@ -26,16 +26,19 @@ func runDefensiveModeDisable(cmd *cobra.Command, args []string) error {
 	}
 	cfg := GetConfig()
 	skipConfirm, _ := cmd.Flags().GetBool("skip-confirmation")
+	props := appCommandTrackingInfo(ae, "vip defensive-mode disable")
+	props["skip_confirm"] = skipConfirm
+	trackEvent("defensive_mode_disable_command_execute", props)
 
 	if ae.Env.Type == "production" && !skipConfirm {
 		if !appctx.IsInteractive(cmd) {
-			trackEvent("defensive_mode_disable_command_cancelled", nil)
+			trackEvent("defensive_mode_disable_command_cancelled", props)
 			return fmt.Errorf("refusing to disable defensive mode on production without --skip-confirmation in non-interactive mode")
 		}
 		ok, err := appctx.Confirm(cmd,
 			fmt.Sprintf("Disable defensive mode on production for %s?", ae.App.Name), false)
 		if err != nil || !ok {
-			trackEvent("defensive_mode_disable_command_cancelled", nil)
+			trackEvent("defensive_mode_disable_command_cancelled", props)
 			if err != nil {
 				return err
 			}
@@ -53,10 +56,10 @@ func runDefensiveModeDisable(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if !result.Success {
-		trackEvent("defensive_mode_disable_command_error", map[string]any{"error": result.Message})
+		trackConfigError("defensive_mode_disable_command_error", props, result.Message)
 		return fmt.Errorf("failed to disable defensive mode: %s", result.Message)
 	}
-	trackEvent("defensive_mode_disable_command_success", nil)
+	trackEvent("defensive_mode_disable_command_success", props)
 	fmt.Fprintf(cmd.OutOrStdout(), "✓ Defensive mode disabled for %s.%s — %s\n", ae.App.Name, ae.Env.Type, result.Message)
 	return nil
 }

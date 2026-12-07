@@ -70,11 +70,15 @@ func TestSocketDiagnosticsRetryAndExitExcludeSessionData(t *testing.T) {
 			selector = "@automattic/vip:wp"
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		res, err := Run(debuglog.WithLogger(ctx, selector, &diagnostics), Options{APIHost: srv.URL, Token: "secret-token", GUID: "secret-guid", InputToken: "secret-input", Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: io.Discard})
+		reconnects := 0
+		res, err := Run(debuglog.WithLogger(ctx, selector, &diagnostics), Options{OnReconnect: func() { reconnects++ }, APIHost: srv.URL, Token: "secret-token", GUID: "secret-guid", InputToken: "secret-input", Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: io.Discard})
 		cancel()
 		srv.Close()
 		if err != nil || res.ExitCode != 7 {
 			t.Fatalf("result=%+v err=%v", res, err)
+		}
+		if reconnects != 1 {
+			t.Fatalf("reconnections reported = %d, want 1", reconnects)
 		}
 		if stdout.String() != "secret-server-output\n" {
 			t.Fatalf("stdout changed: %q", stdout.String())

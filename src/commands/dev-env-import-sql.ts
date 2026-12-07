@@ -44,7 +44,11 @@ export class DevEnvImportSQLCommand {
 		const lando = await bootstrapLando( { logFile: getDevEnvLogFile( this.slug ) } );
 		validateDependencies( lando );
 
-		validateImportFileExtension( this.fileName );
+		try {
+			validateImportFileExtension( this.fileName );
+		} catch ( error ) {
+			exit.withError( error as Error );
+		}
 
 		const dumpDetails = await getSqlDumpDetails( this.fileName );
 		const isMyDumper = dumpDetails.type === SqlDumpType.MYDUMPER;

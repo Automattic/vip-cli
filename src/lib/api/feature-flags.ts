@@ -15,7 +15,7 @@ import type { IsVipQuery, IsVipQueryVariables } from './feature-flags.generated'
 let api: ApolloClient | null = null;
 function getApi(): ApolloClient {
 	if ( ! api ) {
-		api = API( { silenceAuthErrors: true } );
+		api = API( { silenceAuthErrors: true, exitOnError: false } );
 	}
 	return api;
 }

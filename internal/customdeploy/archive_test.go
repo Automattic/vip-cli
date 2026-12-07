@@ -172,3 +172,68 @@ func TestValidateTarFileSymlink(t *testing.T) {
 		t.Errorf("exempt symlink rejected: %v", err)
 	}
 }
+
+func TestLargeArchiveEntries(t *testing.T) {
+	const limit = 20 << 20
+	data := make([]byte, limit+1)
+	p := filepath.Join(t.TempDir(), "source.zip")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(f)
+	for _, entry := range []struct {
+		name string
+		size int
+	}{
+		{"app/at.zip", limit}, {"app/regular.sql", limit + 1}, {"app/first.TGZ", limit + 1}, {"app/second.tar.gz", limit + 1},
+	} {
+		w, err := z.Create(entry.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data[:entry.size]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	files, err := FindLargeArchiveFiles(p)
+	if err != nil || len(files) != 2 || files[0].Path != "app/first.TGZ" || files[0].Size != limit+1 || files[1].Path != "app/second.tar.gz" {
+		t.Fatalf("files %v, err %v", files, err)
+	}
+}
+
+func TestValidateZipRejectsDOSReparsePoint(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "app.zip")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	for _, h := range []zip.FileHeader{{Name: "app/"}, {Name: "app/themes/"}, {Name: "app/link", ExternalAttrs: 0x0400}} {
+		if _, err := zw.CreateHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateZipFile(p); err == nil || err.Error() != errSymlink+"app/link" {
+		t.Errorf("expected a DOS symlink rejection, got %v", err)
+	}
+}
+
+func TestFindLargeArchiveFilesRejectsEmptyTar(t *testing.T) {
+	p := buildTarGz(t, nil, nil, nil)
+	if _, err := FindLargeArchiveFiles(p); err == nil {
+		t.Fatal("expected an unreadable archive error")
+	}
+}

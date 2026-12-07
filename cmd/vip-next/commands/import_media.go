@@ -81,6 +81,7 @@ func isSupportedMediaURL(urlToTest string) bool {
 
 func runImportMedia(cmd *cobra.Command, args []string) error {
 	ae := appctx.FromContext(cmd.Context())
+	track := importTracker(ae)
 	if ae == nil {
 		return errors.New("appctx not set; this is a wiring bug")
 	}
@@ -149,7 +150,7 @@ func runImportMedia(cmd *cobra.Command, args []string) error {
 	}
 
 	debuglog.Printf(cmd.Context(), "vip:vip-import-media", "Options: local=%t overwrite_existing=%t import_intermediate_images=%t", sourceIsLocal, overwriteExistingFiles, importIntermediateImages)
-	trackEvent("import_media_start_execute", nil)
+	track("import_media_start_execute", nil)
 
 	tracker := mediaimport.NewTracker()
 	tracker.SetPrefix("\n=============================================================\nImporting Media into your App...\n")
@@ -180,7 +181,7 @@ func runImportMedia(cmd *cobra.Command, args []string) error {
 	if _, err := gql.StartMediaImport(gql.WithAllowGQLErrors(cmd.Context()), cfg.GQLClient, input); err != nil {
 		// js:262-268 — print each GraphQL error and exit 0.
 		fmt.Fprintln(out, color.RedString("Error:"), err.Error())
-		trackEvent("import_media_start_execute_error", map[string]any{"error": "Error: " + err.Error()})
+		track("import_media_start_execute_error", map[string]any{"error": "Error: " + err.Error()})
 		return nil
 	}
 
@@ -338,9 +339,7 @@ func mediaImportCheckStatusCmd(cmd *cobra.Command, tracker *mediaimport.Tracker,
 //
 // The URL is presigned — its query string IS the download credential — and
 // net/http embeds the full request URL in every *url.Error it returns. That
-// error propagates to exit.WithError and from there to the Go-only cli_error
-// telemetry hook, which posts to public-api.wordpress.com. A failed fetch was
-// therefore shipping a live credential for a customer's error report off-box.
+// error may be returned to the user or attached to command telemetry.
 // redact.Text removes the query while keeping host and path, so the message
 // still says what failed and where.
 //

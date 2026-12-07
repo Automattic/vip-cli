@@ -43,10 +43,11 @@ func SearchReplaceCmd() *cobra.Command {
 					return err
 				}
 				if !approved {
+					searchreplace.TrackCancellation(args[0], false, trackEvent)
 					return nil
 				}
 			}
-			res, err := searchreplace.RunContext(cmd.Context(), args[0], pairs, searchreplace.Options{InPlace: inPlace, Output: output})
+			res, err := searchreplace.RunContext(cmd.Context(), args[0], pairs, searchreplace.Options{InPlace: inPlace, Output: output, Track: trackEvent})
 			if err != nil {
 				return err
 			}

@@ -198,6 +198,18 @@ describe( 'commands/DevEnvSyncSQLCommand', () => {
 			return { command, stages };
 		};
 
+		it( 'reports the failed stage without including the export URL or stack', async () => {
+			const { command, stages } = setup();
+			command._track = jest.fn();
+			stages.export.mockRejectedValueOnce( new Error( 'https://private.test/?token=secret' ) );
+			await expect( command.run() ).rejects.toThrow( 'Error exporting SQL backup' );
+			expect( command._track ).toHaveBeenCalledWith( 'error', {
+				error_type: 'export_sql_backup',
+				sqldump_type: undefined,
+				live_backup_copy: false,
+			} );
+		} );
+
 		it( 'waits for export, extraction, replacement and import in order', async () => {
 			const { command, stages } = setup();
 			const events: string[] = [];

@@ -92,7 +92,7 @@ func newRootCmd(rc *rootContext) *cobra.Command {
 	root.AddCommand(commands.SlowlogsCmd())
 
 	appCmd := commands.AppCmd()
-	appCmd.AddCommand(commands.AppListCmd())
+	appCmd.AddCommand(commands.AppListCmd(), commands.AppDeployTokenCmd())
 	// `vip app deploy` (+ `validate`) — M7c Custom Deployment. Wired
 	// before the wildcard so it snapshots `deploy` as a real subcommand.
 	appDeployCmd := commands.AppDeployCmd()
@@ -183,6 +183,11 @@ func newRootCmd(rc *rootContext) *cobra.Command {
 	root.AddCommand(commands.DevEnvCmd())
 
 	applyVersionToSubcommands(root)
+	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		appctx.Track(c, "command_validation_error", "Invalid option")
+		return err
+	})
+	installCommandTelemetry(root)
 
 	return root
 }
@@ -205,4 +210,30 @@ func applyVersionToSubcommands(root *cobra.Command) {
 		}
 	}
 	walk(root)
+}
+
+// installCommandTelemetry observes Cobra's pre-handler paths. Keep existing
+// help renderers, flag errors and argument validators in control of behavior.
+func installCommandTelemetry(cmd *cobra.Command) {
+	for _, child := range cmd.Commands() {
+		installCommandTelemetry(child)
+	}
+	if cmd.HasSubCommands() {
+		help := cmd.HelpFunc()
+		cmd.SetHelpFunc(func(c *cobra.Command, args []string) {
+			if c.HasSubCommands() && !c.Flags().Changed("help") {
+				appctx.Track(c, "command_help_view", "")
+			}
+			help(c, args)
+		})
+	}
+	if validate := cmd.Args; validate != nil {
+		cmd.Args = func(c *cobra.Command, args []string) error {
+			err := validate(c, args)
+			if err != nil {
+				appctx.Track(c, "command_validation_error", "Invalid arguments")
+			}
+			return err
+		}
+	}
 }

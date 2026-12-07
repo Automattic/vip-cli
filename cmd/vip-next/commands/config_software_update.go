@@ -13,6 +13,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -21,6 +22,7 @@ import (
 	"github.com/Automattic/vip/internal/debuglog"
 	"github.com/Automattic/vip/internal/gql"
 	"github.com/Automattic/vip/internal/softwaresettings"
+	"github.com/Automattic/vip/internal/telemetry"
 )
 
 // softwareUpdatePollInterval is the delay between SoftwareUpdateJob polls.
@@ -53,29 +55,36 @@ func runConfigSoftwareUpdate(cmd *cobra.Command, args []string) error {
 	version := args[1]
 
 	cfg := GetConfig()
-	trackEvent("config_software_update_execute", map[string]any{
-		"component": component,
-		"version":   version,
-	})
+	base := softwareTrackingInfo(ae, args)
+	trackEvent("config_software_update_execute", base)
+	props := maps.Clone(base)
+	// Node treats invalid input and a declined prompt as a handled user
+	// outcome. The CLI still returns the original error and exits non-zero.
+	userError := func(err error) error {
+		props["user_error"] = telemetry.ScrubErrorText(err.Error())
+		trackEvent("config_software_update_success", props)
+		return err
+	}
 
 	// Fetch software settings for version validation.
 	resp, err := gql.SoftwareSettings(cmd.Context(), cfg.GQLClient, ae.App.ID, ae.Env.ID)
 	if err != nil {
+		trackConfigError("config_software_update_error", props, err.Error())
 		return err
 	}
 	if resp.App == nil || len(resp.App.Environments) == 0 {
-		return errors.New("Software settings are not supported for this environment.")
+		return userError(errors.New("Software settings are not supported for this environment."))
 	}
 	env := resp.App.Environments[0]
 	ss := env.SoftwareSettings
 	if ss == nil {
-		return errors.New("Software settings are not supported for this environment.")
+		return userError(errors.New("Software settings are not supported for this environment."))
 	}
 
 	// Validate component against app type.
 	resolvedComponent, err := softwaresettings.ResolveComponent(ae.App.TypeId, component)
 	if err != nil {
-		return err
+		return userError(err)
 	}
 
 	// Find the gql node for the resolved component and convert to Software.
@@ -100,7 +109,7 @@ func runConfigSoftwareUpdate(cmd *cobra.Command, args []string) error {
 	// Validate version against allowed options.
 	resolvedVersion, err := softwaresettings.ResolveVersion(setting, resolvedComponent, version)
 	if err != nil {
-		return err
+		return userError(err)
 	}
 
 	// Confirm unless --yes is set.
@@ -120,33 +129,31 @@ func runConfigSoftwareUpdate(cmd *cobra.Command, args []string) error {
 		ok, confirmErr := appctx.Confirm(cmd, msg, false)
 		switch {
 		case errors.Is(confirmErr, appctx.ErrNonInteractive), confirmErr == nil && !ok:
-			return errors.New("Update canceled")
+			return userError(errors.New("Update canceled"))
 		case confirmErr != nil:
-			return errors.New("Command cancelled by user.")
+			return userError(errors.New("Command cancelled by user."))
 		}
 	}
 
+	props["component"] = resolvedComponent
+	props["version"] = resolvedVersion
 	// Fire the mutation.
 	debuglog.Printf(cmd.Context(), "@automattic/vip:bin:config-software", "Triggering update: app_id=%d env_id=%d component=%s version=%s", ae.App.ID, ae.Env.ID, resolvedComponent, resolvedVersion)
 	_, err = gql.UpdateSoftwareSettings(cmd.Context(), cfg.GQLClient, ae.App.ID, ae.Env.ID, resolvedComponent, resolvedVersion)
 	if err != nil {
-		trackEvent("config_software_update_error", map[string]any{"error": err.Error()})
+		trackConfigError("config_software_update_error", props, err.Error())
 		return err
 	}
 
-	trackEvent("config_software_update_mutation_success", nil)
 	debuglog.Printf(cmd.Context(), "@automattic/vip:bin:config-software", "Triggered update with result: success")
 
 	// Poll until the update job completes.
 	if err := pollSoftwareUpdateJob(cmd, cfg, ae); err != nil {
-		trackEvent("config_software_update_poll_error", map[string]any{"error": err.Error()})
+		trackConfigError("config_software_update_error", props, err.Error())
 		return err
 	}
 
-	trackEvent("config_software_update_success", map[string]any{
-		"component": resolvedComponent,
-		"version":   resolvedVersion,
-	})
+	trackEvent("config_software_update_success", props)
 	fmt.Fprintf(cmd.OutOrStdout(), "Successfully updated %s to %s.\n",
 		softwaresettings.ComponentDisplayName(resolvedComponent), resolvedVersion)
 	return nil

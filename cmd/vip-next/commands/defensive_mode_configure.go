@@ -33,6 +33,11 @@ func runDefensiveModeConfigure(cmd *cobra.Command, args []string) error {
 	cfg := GetConfig()
 
 	skipConfirm, _ := cmd.Flags().GetBool("skip-confirmation")
+	props := appCommandTrackingInfo(ae, "vip defensive-mode configure")
+	props["skip_confirm"] = skipConfirm
+	props["interactive"] = appctx.IsInteractive(cmd)
+	trackEvent("defensive_mode_configure_command_execute", props)
+
 	enabledRaw, _ := cmd.Flags().GetString("enabled")
 	challengeTypeRaw, _ := cmd.Flags().GetString("challenge-type")
 	absRaw, _ := cmd.Flags().GetString("connection-threshold-absolute")
@@ -62,6 +67,9 @@ func runDefensiveModeConfigure(cmd *cobra.Command, args []string) error {
 	if enabledRaw == "" {
 		picked, perr := appctx.Confirm(cmd, "Enable defensive mode?", true)
 		if perr != nil {
+			if errors.Is(perr, appctx.ErrNonInteractive) {
+				trackConfigError("defensive_mode_configure_command_error", props, "missing-required-flags")
+			}
 			return fmt.Errorf("--enabled is required: %w", perr)
 		}
 		enabled = picked
@@ -69,6 +77,9 @@ func runDefensiveModeConfigure(cmd *cobra.Command, args []string) error {
 	if challengeTypeRaw == "" {
 		raw, perr := appctx.Input(cmd, "Challenge type (integer):", "")
 		if perr != nil {
+			if errors.Is(perr, appctx.ErrNonInteractive) {
+				trackConfigError("defensive_mode_configure_command_error", props, "missing-required-flags")
+			}
 			return fmt.Errorf("--challenge-type is required: %w", perr)
 		}
 		n, ierr := strconv.Atoi(strings.TrimSpace(raw))
@@ -81,13 +92,13 @@ func runDefensiveModeConfigure(cmd *cobra.Command, args []string) error {
 	// Production guard.
 	if ae.Env.Type == "production" && !skipConfirm {
 		if !appctx.IsInteractive(cmd) {
-			trackEvent("defensive_mode_configure_command_cancelled", nil)
+			trackEvent("defensive_mode_configure_command_cancelled", props)
 			return fmt.Errorf("refusing to configure defensive mode on production without --skip-confirmation in non-interactive mode")
 		}
 		ok, perr := appctx.Confirm(cmd,
 			fmt.Sprintf("Configure defensive mode on production for %s?", ae.App.Name), false)
 		if perr != nil || !ok {
-			trackEvent("defensive_mode_configure_command_cancelled", nil)
+			trackEvent("defensive_mode_configure_command_cancelled", props)
 			if perr != nil {
 				return perr
 			}
@@ -109,10 +120,10 @@ func runDefensiveModeConfigure(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if !result.Success {
-		trackEvent("defensive_mode_configure_command_error", map[string]any{"error": result.Message})
+		trackConfigError("defensive_mode_configure_command_error", props, result.Message)
 		return fmt.Errorf("failed to update defensive mode config: %s", result.Message)
 	}
-	trackEvent("defensive_mode_configure_command_success", nil)
+	trackEvent("defensive_mode_configure_command_success", props)
 	fmt.Fprintf(cmd.OutOrStdout(), "✓ Defensive mode configuration updated for %s.%s — %s\n", ae.App.Name, ae.Env.Type, result.Message)
 	return nil
 }

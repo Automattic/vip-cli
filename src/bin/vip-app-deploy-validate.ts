@@ -39,7 +39,7 @@ export async function appDeployValidateCmd(
 
 	await track( 'deploy_validate_app_command_execute' );
 
-	const ext = extname( fileName );
+	const ext = extname( fileName ).toLowerCase();
 	if ( ext === '.zip' ) {
 		await validateZipFile( fileName );
 	} else {

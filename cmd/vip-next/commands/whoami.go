@@ -146,13 +146,20 @@ func NewWhoamiCmd() *cobra.Command {
 			if host == "" {
 				host = defaultAPIHost()
 			}
-			return RunWhoami(WhoamiDeps{
+			trackEvent("whoami_command_execute", map[string]any{"command": "vip whoami"})
+			err := RunWhoami(WhoamiDeps{
 				Context: cmd.Context(),
 				APIHost: host,
 				Token:   pkgConfig.Token,
 				Client:  pkgConfig.HTTPClient,
 				Stdout:  cmd.OutOrStdout(),
 			})
+			if err != nil {
+				trackEvent("whoami_command_error", map[string]any{"command": "vip whoami", "error": telemetry.ScrubErrorText(err.Error())})
+				return err
+			}
+			trackEvent("whoami_command_success", map[string]any{"command": "vip whoami"})
+			return nil
 		},
 	}
 }

@@ -91,7 +91,7 @@ export async function appDeployTokenGenerateCmd(
 		} );
 	} catch ( err ) {
 		const message = parseApiError( err ) ?? 'Unknown error';
-		await trackerFn( 'error', { error: message } );
+		await trackerFn( 'error', { error: 'Token generation failed' } );
 		exit.withError( `Failed to generate deploy token: ${ message }` );
 		return;
 	}

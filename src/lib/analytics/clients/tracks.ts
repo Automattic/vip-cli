@@ -3,6 +3,7 @@ import querystring from 'querystring';
 import { fetch, type Response } from 'undici';
 
 import { checkIfUserIsVip } from '../../cli/apiConfig';
+import { cliProperties } from '../properties';
 
 import type { Env } from '../../env';
 
@@ -72,11 +73,11 @@ export default class Tracks {
 			}
 		} );
 
-		eventProps.is_vip = await checkIfUserIsVip(); // Add `is_vip` flag to every Tracks event recorded
-
 		const event: Record< string, unknown > = {
 			_en: name,
 			...eventProps,
+			is_vip: await checkIfUserIsVip().catch( () => false ),
+			...cliProperties,
 		};
 
 		// For when we want to support batched events
