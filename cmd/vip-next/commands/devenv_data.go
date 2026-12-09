@@ -25,7 +25,7 @@ func newDevEnvImportSQLCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:           "sql <file>",
 		Short:         "Import a SQL file into a local environment",
-		Args:          cobra.ExactArgs(1),
+		Args:          appctx.PositionalArgs(1, 1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -72,7 +72,7 @@ func newDevEnvImportMediaCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:           "media <directory>",
 		Short:         "Import media files into a local environment",
-		Args:          cobra.ExactArgs(1),
+		Args:          appctx.PositionalArgs(1, 1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

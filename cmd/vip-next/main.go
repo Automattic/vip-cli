@@ -17,8 +17,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/spf13/cobra"
@@ -168,7 +166,7 @@ func configureAuthenticated(
 		TokenCache: elevatedCache,
 		Tracker:    telemetryLoginTracker{Tracker: tracker},
 	}
-	configureStaffLookup(tracker, apiHost, session.Raw)
+	commands.ConfigureStaffLookup(tracker, apiHost, session.Raw)
 	// On logout (or any token Delete) clear the elevated-token cache.
 	session.Store.OnDelete = elevatedCache.ClearAll
 
@@ -235,7 +233,7 @@ func configureBypassed(apiHost string, store *auth.Store, tracker *telemetry.Tra
 		gql.NewRetryMiddleware(gql.RetryConfig{}),
 	}
 	if tok, parseErr := auth.ParseToken(raw); parseErr == nil && tok.Valid() {
-		configureStaffLookup(tracker, apiHost, raw)
+		commands.ConfigureStaffLookup(tracker, apiHost, raw)
 	}
 	patMiddleware := middleware
 	if err != nil && auth.EnvironmentTokenConfigured() {
@@ -260,25 +258,6 @@ func configureBypassed(apiHost string, store *auth.Store, tracker *telemetry.Tra
 		GQLClient:    gqlClient,
 		Tracker:      tracker,
 		AppCtxConfig: appctx.AppContextConfig{Client: gqlClient},
-	})
-}
-
-// Resolve the staff flag lazily once per session. This metadata request must
-// never trigger a login, retry, step-up flow or process exit.
-func configureStaffLookup(tracker *telemetry.Tracker, host, token string) {
-	if tracker == nil || tracker.Disabled || token == "" {
-		return
-	}
-	client, ok := tracker.Client.(*telemetry.TracksClient)
-	if !ok {
-		return
-	}
-	client.IsVIP = sync.OnceValue(func() bool {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		api := graphql.NewClient(host+"/graphql", gql.NewClient(gql.Config{APIHost: host, Token: token}))
-		res, err := gql.IsVIP(ctx, api)
-		return err == nil && res != nil && res.Me != nil && res.Me.IsVIP != nil && *res.Me.IsVIP
 	})
 }
 

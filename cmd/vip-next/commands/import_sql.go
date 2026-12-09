@@ -41,7 +41,7 @@ func ImportSQLCmd() *cobra.Command {
 		Long: "Import a local or remote SQL database file into a VIP Platform environment. " +
 			"Local files are validated and uploaded; remote files are fetched by the platform. " +
 			"The command polls the import status until completion.",
-		Args: cobra.ExactArgs(1),
+		Args: appctx.PositionalArgs(1, 1),
 	}
 
 	// Flags — Node .option() registrations, vip-import-sql.js:546-575.

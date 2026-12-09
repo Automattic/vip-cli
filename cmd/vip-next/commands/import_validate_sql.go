@@ -12,6 +12,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
+	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/sqlvalidation"
 )
 
@@ -32,7 +33,7 @@ func ImportValidateSQLCmd() *cobra.Command {
 			"Mirrors Node's `vip import validate-sql` (src/lib/validations/sql.ts). Compressed " +
 			"files (gzip, zip — detected from the file's contents, not its name) are not " +
 			"supported; extract first and re-run.",
-		Args: cobra.ExactArgs(1),
+		Args: appctx.PositionalArgs(1, 1),
 		RunE: runImportValidateSQL,
 	}
 }

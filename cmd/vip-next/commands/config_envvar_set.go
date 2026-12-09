@@ -31,7 +31,7 @@ func ConfigEnvvarSetCmd() *cobra.Command {
 		Use:   "set <VARIABLE_NAME>",
 		Short: "Set the value of an environment variable",
 		Long:  "Add or update an environment variable. The value can be passed via --from-file=<path> or entered at a masked prompt.",
-		Args:  cobra.ExactArgs(1),
+		Args:  appctx.PositionalArgs(1, 1),
 	}
 	addAppEnvFlags(cmd)
 	cmd.Flags().StringP("from-file", "f", "", "Read the value from a file (Node parity: data.trim() strips surrounding whitespace).")

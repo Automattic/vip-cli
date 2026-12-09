@@ -42,7 +42,7 @@ func ImportMediaCmd() *cobra.Command {
 		Short: "Import media files into an environment",
 		Long: "Import an archive of media files (.tar.gz, .tgz, .zip) from a local path or a publicly " +
 			"accessible URL into a VIP Platform environment. The command polls the import status until completion.",
-		Args: cobra.ExactArgs(1),
+		Args: appctx.PositionalArgs(1, 1),
 	}
 	cmd.Flags().Bool("exportFileErrorsToJson", false, "Format the error log in JSON. Default is TXT.")
 	cmd.Flags().StringP("saveErrorLog", "s", "", "Skip the confirmation prompt and download an error log for the import automatically.")

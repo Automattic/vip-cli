@@ -132,11 +132,7 @@ func productionRunDeps(tracker *telemetry.Tracker) runDeps {
 		StartUpdateNotice: startUpdateNotice,
 		NewKeychain:       keychain.New,
 		NewLogin: func(store *auth.Store) func() (*auth.Token, error) {
-			flow := auth.NewProductionLoginFlow(
-				store,
-				telemetryLoginTracker{Tracker: tracker},
-				tracker.AliasUser,
-			)
+			flow := commands.NewLoginFlow(defaultAPIHost(), store, tracker)
 			return flow.Run
 		},
 	}

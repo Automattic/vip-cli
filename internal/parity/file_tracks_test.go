@@ -151,9 +151,9 @@ func (tc fileTracksCase) checkEvents(t *testing.T, runtime string, forms []url.V
 	t.Helper()
 	var names []string
 	var props []map[string]string
-	for _, form := range forms {
+	for i, form := range forms {
 		field := func(k string) string { return form.Get("events[0][" + k + "]") }
-		name := strings.TrimPrefix(strings.TrimPrefix(field("_en"), "vip_cli_dev_"), "vip_cli_")
+		name := commandEventName(runtime, field("_en"), tc.events, i)
 		names = append(names, name)
 		fields := commandProperties(form)
 		if (strings.HasPrefix(name, "import_validate_sql_") || name == "searchreplace_started") && field("is_import") != "true" {

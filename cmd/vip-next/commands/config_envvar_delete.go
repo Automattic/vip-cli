@@ -34,7 +34,7 @@ func ConfigEnvvarDeleteCmd() *cobra.Command {
 		Use:   "delete <VARIABLE_NAME>",
 		Short: "Delete an environment variable",
 		Long:  "Permanently delete an environment variable from the target environment.",
-		Args:  cobra.ExactArgs(1),
+		Args:  appctx.PositionalArgs(1, 1),
 	}
 
 	addAppEnvFlags(cmd)

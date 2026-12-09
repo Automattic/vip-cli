@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
+	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/customdeploy"
 	"github.com/Automattic/vip/internal/debuglog"
 	"github.com/Automattic/vip/internal/envalias"
@@ -34,7 +35,7 @@ func AppDeployCmd() *cobra.Command {
 		Short: "Deploy a local archived file to an environment with Custom Deployment enabled",
 		Long: "Deploy a local archived file (.zip, .tar.gz, .tgz) that contains application code to a " +
 			"VIP Platform environment that has Custom Deployment enabled. Requires WPVIP_DEPLOY_TOKEN.",
-		Args: cobra.ExactArgs(1),
+		Args: appctx.PositionalArgs(1, 1),
 		RunE: runAppDeploy,
 	}
 	// src/bin/vip-app-deploy.ts registers message/skip-confirmation/force/app/env

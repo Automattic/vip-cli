@@ -15,9 +15,9 @@ import (
 	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/devenv"
 	"github.com/Automattic/vip/internal/devenv/dockercli"
+	"github.com/Automattic/vip/internal/devenv/instancedata"
 	"github.com/Automattic/vip/internal/devenv/paths"
 	"github.com/Automattic/vip/internal/searchreplace"
-	"github.com/Automattic/vip/internal/telemetry"
 	"github.com/spf13/cobra"
 )
 
@@ -104,8 +104,6 @@ func installDevEnvTelemetry(root *cobra.Command) {
 // values. Use the same bounded failure labels as the corresponding Node bins.
 func devEnvFailure(path string, err error) string {
 	switch path {
-	case "exec", "shell", "envvar set":
-		return "Command failed"
 	case "stop":
 		return "Failed to stop environment"
 	case "purge":
@@ -114,10 +112,14 @@ func devEnvFailure(path string, err error) string {
 		if _, ok := errors.AsType[*missingEnvVarError](err); ok {
 			return "Environment variable not found"
 		}
-		return "Command failed"
-	default:
-		return telemetry.ScrubErrorText(err.Error())
 	}
+	if _, ok := errors.AsType[instancedata.MissingEnvironmentError](err); ok {
+		return "Environment not found."
+	}
+	if errors.Is(err, devenv.ErrEnvironmentNotStarted) || errors.Is(err, appctx.ErrNonInteractive) {
+		return "User error"
+	}
+	return "Command failed"
 }
 
 func devEnvAllFlag(cmd *cobra.Command) bool {

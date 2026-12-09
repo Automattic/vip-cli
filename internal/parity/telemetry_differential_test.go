@@ -99,6 +99,9 @@ func TestTracksParity(t *testing.T) {
 		{"invalid-option", []string{"whoami", "--not-an-option"}, []string{"command_validation_error"}, true},
 		{"invalid-env", []string{"@parityapp.absent", "defensive-mode", "enable"}, []string{"command_appcontext_param_select", "command_childcontext_param_error"}, true},
 		{"explicit-help", []string{"backup", "--help"}, nil, false},
+		{"dev-env-missing", []string{"dev-env", "envvar", "list", "--slug=missing"}, []string{"dev_env_envvar_list_command_execute", "dev_env_envvar_list_command_error"}, true},
+		{"missing-positional", []string{"app", "deploy", "validate"}, []string{"command_validation_error"}, true},
+		{"token-rejected", []string{"@parityapp.develop", "app", "deploy-token", "generate"}, []string{"command_appcontext_param_select", "deploy_token_generate_command_execute", "deploy_token_generate_command_error"}, true},
 		{"token-error", []string{"@parityapp.develop", "app", "deploy-token", "generate"}, []string{"command_appcontext_param_select", "deploy_token_generate_command_execute", "deploy_token_generate_command_error"}, true},
 		{"step-up", []string{"@parityapp.develop", "defensive-mode", "enable", "--non-interactive"}, []string{"command_appcontext_param_select", "defensive_mode_enable_command_execute", "rechallenge_required", "rechallenge_interaction_required"}, true},
 		{"group", []string{"backup"}, []string{"command_help_view"}, false},
@@ -146,6 +149,10 @@ func TestTracksParity(t *testing.T) {
 					if !slices.Equal(operation.Variables.Input.IDs, []int64{7}) {
 						t.Error("wrong target")
 					}
+					if tc.name == "token-rejected" {
+						io.WriteString(w, `{"errors":[{"message":"fixture rejection"}]}`)
+						return
+					}
 					if tc.name == "token-error" {
 						io.WriteString(w, `{"data":{"generateCustomDeployAccess":null}}`)
 						return
@@ -161,6 +168,9 @@ func TestTracksParity(t *testing.T) {
 			var nodeProps []map[string]string
 			for _, runtime := range []string{"node", "go"} {
 				env := map[string]string{"API_HOST": srv.URL}
+				if tc.name == "dev-env-missing" {
+					env["XDG_DATA_HOME"] = t.TempDir()
+				}
 				if tc.name == "opt-out" {
 					env["VIP_TRACKS_TEST_OPTOUT"] = "1"
 				}
@@ -172,7 +182,12 @@ func TestTracksParity(t *testing.T) {
 				if tc.name == "generate" && !strings.Contains(res.Stdout, "fixture-secret") {
 					t.Errorf("%s missing generated token", runtime)
 				}
-				if (res.ExitCode != 0) != tc.fails {
+				if tc.name == "token-rejected" && (!strings.Contains(res.Stdout+res.Stderr, "Failed to generate deploy token:") || !strings.Contains(res.Stdout+res.Stderr, "fixture rejection")) {
+					t.Errorf("%s lost the command-specific rejection: %s%s", runtime, res.Stdout, res.Stderr)
+				}
+				// Cutover difference 1.1: Node prints help and exits successfully.
+				wantFailure := tc.fails && !(tc.name == "missing-positional" && runtime == "node")
+				if (res.ExitCode != 0) != wantFailure {
 					t.Errorf("%s failed: %v %+v", runtime, err, res)
 				}
 				mu.Lock()
@@ -181,11 +196,20 @@ func TestTracksParity(t *testing.T) {
 				mu.Unlock()
 				var events []string
 				var properties []map[string]string
-				for _, form := range got {
+				for i, form := range got {
 					field := func(k string) string { return form.Get("events[0][" + k + "]") }
-					name := strings.TrimPrefix(strings.TrimPrefix(field("_en"), "vip_cli_dev_"), "vip_cli_")
+					name := commandEventName(runtime, field("_en"), tc.events, i)
 					events = append(events, name)
 					properties = append(properties, commandProperties(form))
+					if name == "dev_env_envvar_list_command_error" && field("failure") != "Environment not found." {
+						t.Errorf("%s wrong missing environment category %q", runtime, field("failure"))
+					}
+					if tc.name == "missing-positional" && field("error") != "Missing required arg" {
+						t.Errorf("%s wrong validation category %q", runtime, field("error"))
+					}
+					if tc.name == "token-rejected" && name == "deploy_token_generate_command_error" && field("error") != "Token generation failed" {
+						t.Errorf("%s wrong rejection category %q", runtime, field("error"))
+					}
 					if field("cli_runtime") != runtime || field("cli_runtime_version") == "" || field("cli_version") == "" || field("is_vip") != "true" || form.Get("commonProps[_ut]") != "vip:user_id" {
 						t.Errorf("%s %s missing or invalid common properties: %v", runtime, name, form)
 					}
@@ -225,6 +249,15 @@ func TestTracksParity(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Development Node builds use a different Tracks prefix. Match the complete
+// event so that the "dev_" in a dev_env command name survives either prefix.
+func commandEventName(runtime, wireName string, expected []string, index int) string {
+	if runtime == "node" && index < len(expected) && wireName == "vip_cli_dev_"+expected[index] {
+		return expected[index]
+	}
+	return strings.TrimPrefix(wireName, "vip_cli_")
 }
 
 // Compare all event properties except the separately checked identity fields

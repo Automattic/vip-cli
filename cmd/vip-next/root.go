@@ -231,7 +231,11 @@ func installCommandTelemetry(cmd *cobra.Command) {
 		cmd.Args = func(c *cobra.Command, args []string) error {
 			err := validate(c, args)
 			if err != nil {
-				appctx.Track(c, "command_validation_error", "Invalid arguments")
+				reason := "Invalid arguments"
+				if _, ok := errors.AsType[appctx.MissingRequiredArgError](err); ok {
+					reason = "Missing required arg"
+				}
+				appctx.Track(c, "command_validation_error", reason)
 			}
 			return err
 		}

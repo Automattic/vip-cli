@@ -8,6 +8,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
+	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/customdeploy"
 	"github.com/Automattic/vip/internal/debuglog"
 	"github.com/Automattic/vip/internal/upload"
@@ -23,7 +24,7 @@ func AppDeployValidateCmd() *cobra.Command {
 		Short: "Validate the directory structure of an archived file",
 		Long: "Validate the directory structure and contents of a local archived file (.zip, .tar.gz, " +
 			".tgz) ahead of a Custom Deployment.",
-		Args: cobra.ExactArgs(1),
+		Args: appctx.PositionalArgs(1, 1),
 		RunE: runAppDeployValidate,
 	}
 }

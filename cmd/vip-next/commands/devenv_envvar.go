@@ -32,7 +32,7 @@ func newDevEnvEnvvarCmd() *cobra.Command {
 type missingEnvVarError struct{ error }
 
 func envvarGetCmd() *cobra.Command {
-	c := &cobra.Command{Use: "get <name>", Short: "Get a variable", Args: cobra.ExactArgs(1), SilenceUsage: true, SilenceErrors: true,
+	c := &cobra.Command{Use: "get <name>", Short: "Get a variable", Args: appctx.PositionalArgs(1, 1), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			slug, err := ResolveSlug(cmd)
 			if err != nil {
@@ -106,7 +106,7 @@ func envvarListCmd() *cobra.Command {
 
 func envvarSetCmd() *cobra.Command {
 	var fromFile string
-	c := &cobra.Command{Use: "set <name> [value]", Short: "Set a variable", Args: cobra.RangeArgs(1, 2), SilenceUsage: true, SilenceErrors: true,
+	c := &cobra.Command{Use: "set <name> [value]", Short: "Set a variable", Args: appctx.PositionalArgs(1, 2), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			slug, err := ResolveSlug(cmd)
 			if err != nil {
@@ -161,7 +161,7 @@ func envvarSetCmd() *cobra.Command {
 }
 
 func envvarDeleteCmd() *cobra.Command {
-	c := &cobra.Command{Use: "delete <name>", Short: "Delete a variable", Args: cobra.ExactArgs(1), SilenceUsage: true, SilenceErrors: true,
+	c := &cobra.Command{Use: "delete <name>", Short: "Delete a variable", Args: appctx.PositionalArgs(1, 1), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			slug, err := ResolveSlug(cmd)
 			if err != nil {

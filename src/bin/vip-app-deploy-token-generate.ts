@@ -74,7 +74,7 @@ export async function appDeployTokenGenerateCmd(
 		return;
 	}
 
-	const api = API();
+	const api = API( { exitOnError: false } );
 	let response;
 
 	try {

@@ -43,7 +43,7 @@ func generateDeployToken(cmd *cobra.Command, _ []string) (any, error) {
 		track("error", "Missing environment id")
 		return nil, errors.New("Failed to generate deploy token: environment id is missing.")
 	}
-	response, err := gql.GenerateCustomDeployAccess(cmd.Context(), GetConfig().GQLClient, &gql.GenerateCustomDeployAccessInput{EnvironmentIds: []int64{ae.Env.ID}})
+	response, err := gql.GenerateCustomDeployAccess(gql.WithAllowGQLErrors(cmd.Context()), GetConfig().GQLClient, &gql.GenerateCustomDeployAccessInput{EnvironmentIds: []int64{ae.Env.ID}})
 	if err != nil {
 		track("error", "Token generation failed")
 		return nil, fmt.Errorf("Failed to generate deploy token: %w", err)
