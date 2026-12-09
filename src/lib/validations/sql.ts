@@ -486,10 +486,17 @@ const postValidation = async ( options: ValidationOptions ): Promise< void > => 
 	}
 
 	if ( problemsFound > 0 ) {
+		// Match Go's deterministic JSON order for these ASCII check names in every locale.
+		const keys = Object.keys( errorSummary ).sort( ( left, right ) => {
+			if ( left === right ) {
+				return 0;
+			}
+			return left < right ? -1 : 1;
+		} );
 		await trackEvent( 'import_validate_sql_command_failure', {
 			is_import: options.isImport,
 			// Tracks uses a flat form. A nested object would be sent as an empty value.
-			error: JSON.stringify( errorSummary, Object.keys( errorSummary ).sort() ),
+			error: JSON.stringify( errorSummary, keys ),
 		} );
 
 		const errorOutput: string[] = [];
