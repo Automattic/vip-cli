@@ -185,13 +185,19 @@ func isTruthyJSON(v json.RawMessage) bool {
 
 const instanceDataFileName = "instance_data.json"
 
+type MissingEnvironmentError struct{ error }
+
 // Read loads and migrates an environment's instance data. Error messages
 // mirror readEnvironmentData (dev-environment-core.ts:529-578).
 func Read(slug string) (*InstanceData, error) {
 	target := filepath.Join(paths.EnvironmentPath(slug), instanceDataFileName)
 	b, err := os.ReadFile(target)
 	if err != nil {
-		return nil, fmt.Errorf("There was an error reading file %q: %s.", target, err)
+		readErr := fmt.Errorf("There was an error reading file %q: %w.", target, err)
+		if os.IsNotExist(err) {
+			return nil, MissingEnvironmentError{readErr}
+		}
+		return nil, readErr
 	}
 	d, err := parse(b)
 	if err != nil {

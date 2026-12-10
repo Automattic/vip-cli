@@ -99,6 +99,17 @@ export async function handleCLIException(
 	trackBaseInfo: Record< string, unknown > = {}
 ) {
 	const errorPrefix = chalk.red( 'Error:' );
+	// Record failures before handling user-facing exceptions. Paths, command
+	// arguments and credentials can all appear in raw error messages or stacks.
+	if ( trackKey ) {
+		let failure = 'Command failed';
+		if ( DEV_ENVIRONMENT_NOT_FOUND === exception.message ) {
+			failure = DEV_ENVIRONMENT_NOT_FOUND;
+		} else if ( exception instanceof UserError ) {
+			failure = 'User error';
+		}
+		await trackEvent( trackKey, { ...trackBaseInfo, failure } );
+	}
 	if ( DEV_ENVIRONMENT_NOT_FOUND === exception.message ) {
 		const createCommand = chalk.bold( DEV_ENVIRONMENT_FULL_COMMAND + ' create' );
 
@@ -113,12 +124,6 @@ export async function handleCLIException(
 		message = message.replace( 'ERROR: ', '' );
 
 		console.error( errorPrefix, message );
-
-		if ( trackKey ) {
-			const errorTrackingInfo = { ...trackBaseInfo, failure: message, stack: exception.stack };
-			// trackEvent does not throw
-			await trackEvent( trackKey, errorTrackingInfo );
-		}
 
 		if ( ! process.env.DEBUG ) {
 			console.error(

@@ -1,7 +1,6 @@
 // Package redact removes credentials from text that is about to leave the
 // process — an error message printed to a shared terminal, written to a log
-// file, or, in vip-next's case, shipped to an analytics endpoint by the
-// cli_error telemetry hook.
+// file, or included in a command analytics event.
 //
 // It is the production counterpart of internal/parity's RedactSecrets, which is
 // test-only and takes the secrets it should remove as arguments. Here the

@@ -27,13 +27,15 @@ export async function getEnvVarCommand( arg, opt ) {
 	// Help the user by uppercasing input.
 	const name = arg[ 0 ].trim().toUpperCase();
 
+	// A pasted NAME=value must never become part of a Tracks event.
+	const [ trackedName ] = name.split( '=', 1 );
 	const trackingParams = {
 		app_id: opt.app.id,
-		command: `${ baseUsage } ${ name }`,
+		command: `${ baseUsage } ${ trackedName }`,
 		env_id: opt.env.id,
 		org_id: opt.app.organization.id,
 		org_sfid: opt.app.organization.salesforceId,
-		variable_name: name,
+		variable_name: trackedName,
 	};
 
 	debug(

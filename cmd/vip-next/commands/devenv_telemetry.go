@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -14,20 +15,21 @@ import (
 	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/devenv"
 	"github.com/Automattic/vip/internal/devenv/dockercli"
+	"github.com/Automattic/vip/internal/devenv/instancedata"
 	"github.com/Automattic/vip/internal/devenv/paths"
 	"github.com/Automattic/vip/internal/searchreplace"
-	"github.com/Automattic/vip/internal/telemetry"
 	"github.com/spf13/cobra"
 )
 
 type devEnvTelemetryKey struct{}
 
 type devEnvTelemetryState struct {
-	name     string
-	args     []string
-	info     map[string]any
-	started  time.Time
-	canceled bool
+	name      string
+	args      []string
+	info      map[string]any
+	started   time.Time
+	canceled  bool
+	syncError map[string]any
 }
 
 var devEnvEventNames = map[string]string{
@@ -75,7 +77,11 @@ func installDevEnvTelemetry(root *cobra.Command) {
 								return err
 							}
 							props := devEnvTrackingCopy(state.info)
-							props["failure"] = telemetry.ScrubErrorText(err.Error())
+							if state.syncError != nil {
+								maps.Copy(props, state.syncError)
+							} else {
+								props["failure"] = devEnvFailure(path, err)
+							}
 							trackEvent(name+"error", props)
 							return err
 						}
@@ -92,6 +98,28 @@ func installDevEnvTelemetry(root *cobra.Command) {
 		}
 	}
 	visit(root, "")
+}
+
+// Execution and environment-variable errors can echo command arguments and
+// values. Use the same bounded failure labels as the corresponding Node bins.
+func devEnvFailure(path string, err error) string {
+	switch path {
+	case "stop":
+		return "Failed to stop environment"
+	case "purge":
+		return "Failed to purge environments"
+	case "envvar get", "envvar delete":
+		if _, ok := errors.AsType[*missingEnvVarError](err); ok {
+			return "Environment variable not found"
+		}
+	}
+	if _, ok := errors.AsType[instancedata.MissingEnvironmentError](err); ok {
+		return "Environment not found."
+	}
+	if errors.Is(err, devenv.ErrEnvironmentNotStarted) || errors.Is(err, appctx.ErrNonInteractive) {
+		return "User error"
+	}
+	return "Command failed"
 }
 
 func devEnvAllFlag(cmd *cobra.Command) bool {
@@ -262,4 +290,12 @@ func devEnvSnakeCase(key string) string {
 		}
 	}
 	return b.String()
+}
+
+// Keep stage metadata separate from the base properties. The wrapper sends it
+// only if the operation fails, once, without raw errors or signed URLs.
+func devEnvSyncStage(cmd *cobra.Command, kind, dumpType string, live bool) {
+	if state := devEnvTrackingState(cmd); state != nil {
+		state.syncError = map[string]any{"error_type": kind, "sqldump_type": dumpType, "live_backup_copy": live}
+	}
 }

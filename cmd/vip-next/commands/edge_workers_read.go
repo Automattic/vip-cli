@@ -26,6 +26,7 @@ func newEdgeWorkersListCmd(deps edgeWorkersDeps) *cobra.Command {
 			// Node console.logs the empty formatted result as well.
 			fmt.Fprintln(c.OutOrStdout())
 		}
+		trackEvent("command_output", map[string]any{"format": format})
 		return edgeworkers.ListRows(workers, format), nil
 	})
 }

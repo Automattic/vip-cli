@@ -33,6 +33,7 @@ func ImportSQLStatusCmd() *cobra.Command {
 
 func runImportSQLStatus(cmd *cobra.Command, args []string) error {
 	ae := appctx.FromContext(cmd.Context())
+	track := importTracker(ae)
 	if ae == nil {
 		return errors.New("appctx not set; this is a wiring bug")
 	}
@@ -40,11 +41,11 @@ func runImportSQLStatus(cmd *cobra.Command, args []string) error {
 	if !siteimport.IsSupportedApp(ae.App.TypeId) {
 		// Node tracks errorType (camelCase) here, unlike vip-import-sql.js's
 		// error_type — kept bug-for-bug (vip-import-sql-status.js:53).
-		trackEvent("import_sql_command_error", map[string]any{"errorType": "unsupported-app"})
+		track("import_sql_command_error", map[string]any{"errorType": "unsupported-app"})
 		return errors.New("The type of application you specified does not currently support SQL imports.")
 	}
 
-	trackEvent("import_sql_check_status_command_execute", nil)
+	track("import_sql_check_status_command_execute", nil)
 
 	pt := tui.NewProgressTracker(nil)
 	pt.SetPrefix("\n=============================================================\nChecking the SQL import status for your environment...\n")

@@ -9,6 +9,7 @@ import command, {
 	uncaughtError,
 } from '../../../src/lib/cli/command';
 import * as exit from '../../../src/lib/cli/exit';
+import { trackEvent } from '../../../src/lib/tracker';
 import UserError from '../../../src/lib/user-error';
 
 jest.mock( 'node:child_process', () => ( {
@@ -234,6 +235,9 @@ describe( 'utils/cli/command', () => {
 			expect( console.error ).toHaveBeenCalledWith(
 				expect.stringContaining( 'The option "xxx" is unknown.' )
 			);
+			expect( trackEvent ).toHaveBeenCalledWith( 'command_validation_error', {
+				error: 'Invalid option',
+			} );
 		} );
 
 		it( 'throws on unknown short options', async () => {

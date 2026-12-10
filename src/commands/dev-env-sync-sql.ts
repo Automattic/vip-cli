@@ -141,7 +141,7 @@ export class DevEnvSyncSQLCommand {
 		return this._track( name, {
 			...eventProps,
 			sqldump_type: this._sqlDumpType,
-			live_backup_copy: this.liveBackupCopyCLIOptions?.useLiveBackupCopy,
+			live_backup_copy: Boolean( this.liveBackupCopyCLIOptions?.useLiveBackupCopy ),
 		} );
 	}
 
@@ -407,8 +407,6 @@ DROP PROCEDURE vip_sync_update_blog_domains;
 			// the following will not get executed if this.generateExport() calls exit.withError() on all exception
 			await this.track( 'error', {
 				error_type: 'export_sql_backup',
-				error_message: error.message,
-				stack: error.stack,
 			} );
 			exit.withError( `Error exporting SQL backup: ${ error.message }` );
 		}
@@ -422,8 +420,6 @@ DROP PROCEDURE vip_sync_update_blog_domains;
 			const error = err as Error;
 			await this.track( 'error', {
 				error_type: 'archive_extraction',
-				error_message: error.message,
-				stack: error.stack,
 			} );
 			exit.withError( `Error extracting the SQL export: ${ error.message }` );
 		}
@@ -436,8 +432,6 @@ DROP PROCEDURE vip_sync_update_blog_domains;
 			const error = err as Error;
 			await this.track( 'error', {
 				error_type: 'extract_site_urls',
-				error_message: error.message,
-				stack: error.stack,
 			} );
 			exit.withError( `Error extracting site URLs: ${ error.message }` );
 		}
@@ -448,8 +442,6 @@ DROP PROCEDURE vip_sync_update_blog_domains;
 			const error = err as Error;
 			await this.track( 'error', {
 				error_type: 'get_site_urls_from_sds',
-				error_message: error.message,
-				stack: error.stack,
 			} );
 			exit.withError( `Error getting site URLs from SDS: ${ error.message }` );
 		}
@@ -469,8 +461,6 @@ DROP PROCEDURE vip_sync_update_blog_domains;
 			const error = err as Error;
 			await this.track( 'error', {
 				error_type: 'search_replace',
-				error_message: error.message,
-				stack: error.stack,
 			} );
 			exit.withError( `Error replacing domains: ${ error.message }` );
 		}
@@ -483,8 +473,6 @@ DROP PROCEDURE vip_sync_update_blog_domains;
 			const error = err as Error;
 			await this.track( 'error', {
 				error_type: 'import_sql_file',
-				error_message: error.message,
-				stack: error.stack,
 			} );
 			exit.withError( `Error importing SQL file: ${ error.message }` );
 		}

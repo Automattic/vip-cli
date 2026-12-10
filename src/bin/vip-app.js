@@ -47,7 +47,7 @@ command( { requiredArgs: 1, format: true } )
 			);
 		} catch ( err ) {
 			await trackEvent( 'app_command_fetch_error', {
-				error: `App ${ arg[ 0 ] } does not exist`,
+				error: 'App lookup failed',
 			} );
 
 			// Get error message, if available.
@@ -68,7 +68,7 @@ command( { requiredArgs: 1, format: true } )
 
 		if ( ! res || ! res.environments ) {
 			await trackEvent( 'app_command_fetch_error', {
-				error: `App ${ arg[ 0 ] } does not exist`,
+				error: 'App lookup failed',
 			} );
 
 			console.log( `App ${ chalk.blueBright( arg[ 0 ] ) } was not found` );

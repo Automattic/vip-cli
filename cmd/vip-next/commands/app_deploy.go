@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
+	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/customdeploy"
 	"github.com/Automattic/vip/internal/debuglog"
 	"github.com/Automattic/vip/internal/envalias"
@@ -34,12 +35,13 @@ func AppDeployCmd() *cobra.Command {
 		Short: "Deploy a local archived file to an environment with Custom Deployment enabled",
 		Long: "Deploy a local archived file (.zip, .tar.gz, .tgz) that contains application code to a " +
 			"VIP Platform environment that has Custom Deployment enabled. Requires WPVIP_DEPLOY_TOKEN.",
-		Args: cobra.ExactArgs(1),
+		Args: appctx.PositionalArgs(1, 1),
 		RunE: runAppDeploy,
 	}
 	// src/bin/vip-app-deploy.ts registers message/skip-confirmation/force/app/env
 	// in that order; the shorts follow from createOptionDefinition.
 	cmd.Flags().StringP("message", "m", "", "Add a description of a deployment.")
+	cmd.Flags().Bool("skip-large-file-validation", false, "Skip checking for repository archive files over 20 MB.")
 	cmd.Flags().BoolP("skip-confirmation", "s", false, "Skip the confirmation prompt.")
 	cmd.Flags().BoolP("force", "f", false, "Skip confirmation prompt (deprecated)")
 	addAppEnvFlags(cmd)
@@ -259,14 +261,20 @@ func runAppDeploy(cmd *cobra.Command, args []string) error {
 	info := infos[0]
 
 	debuglog.Printf(cmd.Context(), "@automattic/vip:bin:vip-app-deploy", "Validating file...")
-	if err := customdeploy.ValidateFile(meta, 0); err != nil {
-		trackEvent("deploy_app_command_error", map[string]any{"error_type": "invalid-file"})
+	track := fileTracker(info.AppID, info.EnvID)
+	if err := validateDeployFile(meta, track); err != nil {
 		return err
 	}
 
+	if skip, _ := cmd.Flags().GetBool("skip-large-file-validation"); !skip {
+		if err := validateLargeArchiveFiles(meta.FileName, track); err != nil {
+			return err
+		}
+	}
+
 	// One event per environment, matching Node's per-target tracking.
-	for range infos {
-		trackEvent("deploy_app_command_execute", nil)
+	for _, ti := range infos {
+		fileTracker(ti.AppID, ti.EnvID)("deploy_app_command_execute", nil)
 	}
 
 	// Date-prefix the basename to avoid overwriting same-named files
@@ -289,7 +297,7 @@ func runAppDeploy(cmd *cobra.Command, args []string) error {
 				color.YellowString(ti.PrimaryDomainName), color.YellowString(promptToMatch))
 			answer, perr := importInputPrompt(cmd, promptMsg, "")
 			if perr != nil || strings.ToUpper(answer) != promptToMatch {
-				trackEvent("deploy_app_unexpected_input", nil)
+				fileTracker(ti.AppID, ti.EnvID)("deploy_app_unexpected_input", nil)
 				return errors.New("The input did not match the expected environment label. Deploy aborted.")
 			}
 		}
@@ -321,7 +329,7 @@ func runAppDeploy(cmd *cobra.Command, args []string) error {
 	res, err := uc.UploadImportFile(cmd.Context(), info.AppID, info.EnvID, meta, "sha256",
 		func(pct string) { pt.SetUploadPercentage(pct) })
 	if err != nil {
-		trackEvent("deploy_app_command_error", map[string]any{
+		track("deploy_app_command_error", map[string]any{
 			"error_type": "upload_failed", "upload_error": err.Error(),
 		})
 		_ = pt.StepFailed("upload")
@@ -329,7 +337,7 @@ func runAppDeploy(cmd *cobra.Command, args []string) error {
 	}
 	debuglog.Printf(cmd.Context(), "@automattic/vip:bin:vip-app-deploy", "Upload complete. Initiating the deploy.")
 	_ = pt.StepSuccess("upload")
-	trackEvent("deploy_app_upload_complete", nil)
+	track("deploy_app_upload_complete", nil)
 
 	// StartCustomDeploy uses the date-prefixed basename, NOT the
 	// (possibly .gz-renamed) upload basename — Node passes
@@ -347,7 +355,7 @@ func runAppDeploy(cmd *cobra.Command, args []string) error {
 		input.EnvironmentIds = append(input.EnvironmentIds, ti.EnvID)
 	}
 	if _, err := gql.StartCustomDeploy(gql.WithAllowGQLErrors(cmd.Context()), client, input); err != nil {
-		trackEvent("deploy_app_command_error", map[string]any{"error_type": "StartDeploy-failed"})
+		track("deploy_app_command_error", map[string]any{"error_type": "StartDeploy-failed"})
 		_ = pt.StepFailed("deploy")
 		return failWithError(fmt.Errorf("StartDeploy call failed: %s", err.Error()))
 	}
@@ -384,4 +392,25 @@ func lookupRootFlag(cmd *cobra.Command, name string) string {
 		return f.Value.String()
 	}
 	return ""
+}
+
+// Only include counts and stable error labels in Tracks. Archive paths and
+// parser diagnostics belong in the message shown to the caller.
+func validateLargeArchiveFiles(path string, track func(string, map[string]any)) error {
+	files, err := customdeploy.FindLargeArchiveFiles(path)
+	if err != nil {
+		track("deploy_app_command_error", map[string]any{"error_type": "large-archive-file-verify-failed"})
+		return fmt.Errorf("Unable to verify large archive files in the deploy archive: %w. Rerun with --skip-large-file-validation to skip this check.", err)
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	track("deploy_app_command_error", map[string]any{"error_type": "large-archive-files", "large_archive_file_count": len(files)})
+	var msg strings.Builder
+	fmt.Fprintf(&msg, "Deploy archive contains archive file(s) larger than %.1f MB in the deploy archive:\n", float64(customdeploy.LargeArchiveLimit)/(1<<20))
+	for _, f := range files {
+		fmt.Fprintf(&msg, "- %s (%.1f MB)\n", f.Path, float64(f.Size)/(1<<20))
+	}
+	msg.WriteString("Remove these files from the repository, or rerun with --skip-large-file-validation to skip this check.")
+	return errors.New(msg.String())
 }

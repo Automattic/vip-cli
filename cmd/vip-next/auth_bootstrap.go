@@ -121,7 +121,9 @@ type telemetryLoginTracker struct {
 }
 
 func (a telemetryLoginTracker) Track(name string, props map[string]any) {
-	a.Tracker.TrackEvent(name, props)
+	if a.Tracker != nil {
+		a.Tracker.TrackEvent(name, props)
+	}
 }
 
 func productionRunDeps(tracker *telemetry.Tracker) runDeps {
@@ -130,11 +132,7 @@ func productionRunDeps(tracker *telemetry.Tracker) runDeps {
 		StartUpdateNotice: startUpdateNotice,
 		NewKeychain:       keychain.New,
 		NewLogin: func(store *auth.Store) func() (*auth.Token, error) {
-			flow := auth.NewProductionLoginFlow(
-				store,
-				telemetryLoginTracker{Tracker: tracker},
-				tracker.AliasUser,
-			)
+			flow := commands.NewLoginFlow(defaultAPIHost(), store, tracker)
 			return flow.Run
 		},
 	}

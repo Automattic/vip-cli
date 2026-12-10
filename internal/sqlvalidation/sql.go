@@ -1,6 +1,7 @@
 package sqlvalidation
 
 import (
+	"encoding/json/v2"
 	"io"
 	"os"
 	"regexp"
@@ -504,4 +505,16 @@ func ValidateFileWith(path string, opts Options) (*Result, error) {
 	}
 	defer f.Close()
 	return ValidateWith(f, opts, nil)
+}
+
+// ErrorSummary returns a flat Tracks field containing check counts only.
+// As in postValidation, the problem count precedes duplicate-table detection.
+func (r *Result) ErrorSummary(problems int) string {
+	counts := make(map[string]int, len(r.Checks)+1)
+	counts["problems_found"] = problems
+	for _, check := range r.Checks {
+		counts[check.Key] = len(check.Results)
+	}
+	encoded, _ := json.Marshal(counts, json.Deterministic(true))
+	return string(encoded)
 }

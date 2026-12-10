@@ -815,7 +815,7 @@ CommanderArgsCompat.prototype.argv = async function ( argv, cb ) {
 		const unknownOption = this.findUnknownOption( parsedAlias.argv );
 		if ( unknownOption ) {
 			await trackEvent( 'command_validation_error', {
-				error: `Unknown option: ${ unknownOption }`,
+				error: 'Invalid option',
 			} );
 
 			exit.withError(
@@ -898,7 +898,7 @@ CommanderArgsCompat.prototype.argv = async function ( argv, cb ) {
 		const subcommand = this.sub.join( ' ' );
 
 		await trackEvent( 'command_validation_error', {
-			error: `Invalid subcommand: ${ subcommand }`,
+			error: 'Invalid subcommand',
 		} );
 
 		exit.withError( `\`${ subcommand }\` is not a valid subcommand. See \`vip --help\`` );
@@ -1040,7 +1040,7 @@ CommanderArgsCompat.prototype.argv = async function ( argv, cb ) {
 
 			if ( ! env ) {
 				await trackEvent( 'command_childcontext_param_error', {
-					error: `Invalid child environment (${ options.env }) specified`,
+					error: 'Invalid child environment',
 				} );
 
 				exit.withError(

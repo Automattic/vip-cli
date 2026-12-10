@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Automattic/vip/internal/devenv"
+	"github.com/Automattic/vip/internal/devenv/instancedata"
 	"github.com/Automattic/vip/internal/devenv/paths"
 	"github.com/Automattic/vip/internal/telemetry"
 	"github.com/spf13/cobra"
@@ -161,7 +162,7 @@ func TestDevEnvTelemetryRecordsCommandError(t *testing.T) {
 	if err := root.Execute(); err == nil {
 		t.Fatal("expected logs to fail")
 	}
-	if len(client.events) != 2 || client.events[1].name != "dev_env_logs_command_error" || client.events[1].props["failure"] != "log stream failed" {
+	if len(client.events) != 2 || client.events[1].name != "dev_env_logs_command_error" || client.events[1].props["failure"] != "Command failed" {
 		t.Fatalf("error events = %#v", client.events)
 	}
 }
@@ -318,5 +319,75 @@ func TestDevEnvSyncNotRunningUsesNodeEvent(t *testing.T) {
 	}
 	if len(client.events) != 2 || client.events[1].name != "dev_env_sync_sql_command_env_not_running_error" || client.events[1].props["errorMessage"] != "Environment was not running" {
 		t.Fatalf("sync events = %#v", client.events)
+	}
+}
+
+func TestDevEnvMissingVariableTelemetry(t *testing.T) {
+	for _, action := range []string{"get", "delete"} {
+		t.Run(action, func(t *testing.T) {
+			seedEnvvarEnv(t)
+			if _, err := runEnvvar(t, "set", "KEEP_ME", "value"); err != nil {
+				t.Fatal(err)
+			}
+			client := &devEnvEventClient{}
+			old := GetConfig()
+			t.Cleanup(func() { SetConfig(old) })
+			t.Setenv("DO_NOT_TRACK", "")
+			t.Setenv("NODE_ENV", "")
+			t.Setenv("GO_ENV", "")
+			SetConfig(Config{Tracker: &telemetry.Tracker{Client: client}})
+			root := DevEnvCmd()
+			root.SetArgs([]string{"envvar", action, "NAME=private-value"})
+			root.SetOut(io.Discard)
+			root.SetErr(io.Discard)
+			if err := root.Execute(); err == nil {
+				t.Fatal("missing variable should fail")
+			}
+			events := client.events
+			prefix := "dev_env_envvar_" + action + "_command_"
+			if len(events) != 2 || events[0].name != prefix+"execute" || events[1].name != prefix+"error" || events[1].props["failure"] != "Environment variable not found" {
+				t.Fatalf("events = %#v", events)
+			}
+		})
+	}
+}
+
+func TestDevEnvSyncStageError(t *testing.T) {
+	client := captureFileEvents(t)
+	root := &cobra.Command{Use: "dev-env", SilenceErrors: true, SilenceUsage: true}
+	sync := &cobra.Command{Use: "sync"}
+	sync.AddCommand(&cobra.Command{Use: "sql", RunE: func(cmd *cobra.Command, _ []string) error {
+		devEnvTrackingBegin(cmd, map[string]any{"slug": "demo"})
+		devEnvSyncStage(cmd, "download_failed", "", false)
+		return errors.New("https://private.test/?token=secret")
+	}})
+	root.AddCommand(sync)
+	installDevEnvTelemetry(root)
+	root.SetArgs([]string{"sync", "sql"})
+	if root.Execute() == nil || len(client.events) != 2 {
+		t.Fatalf("events = %#v", client.events)
+	}
+	ev := client.events[1]
+	if ev.name != "dev_env_sync_sql_command_error" || ev.props["error_type"] != "download_failed" || ev.props["live_backup_copy"] != false || ev.props["slug"] != "demo" || len(ev.props) != 4 {
+		t.Fatalf("event = %#v", ev)
+	}
+}
+
+func TestDevEnvFailureCategories(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	_, missing := instancedata.Read("private-name")
+	for _, tc := range []struct {
+		path string
+		err  error
+		want string
+	}{
+		{"info", missing, "Environment not found."},
+		{"import sql", devenv.ErrEnvironmentNotStarted, "User error"},
+		{"start", errors.New("private diagnostic"), "Command failed"},
+		{"destroy", os.ErrNotExist, "Command failed"},
+	} {
+		if got := devEnvFailure(tc.path, tc.err); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.path, got, tc.want)
+		}
 	}
 }

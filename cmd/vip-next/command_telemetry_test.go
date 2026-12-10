@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,15 +23,7 @@ func (c *capturingClient) TrackEvent(name string, props map[string]any) error {
 	return nil
 }
 
-// TestCLIErrorHookScrubsThePayload is the end-to-end assertion for the one
-// telemetry event vip-next sends that Node has no counterpart for.
-//
-// exit.RegisterErrorHook fires on every non-zero exit, and the hook posts the
-// error text to public-api.wordpress.com. Before this change it sent
-// err.Error() verbatim, so an ordinary "open <path>: permission denied" carried
-// the user's home directory — account name and all — plus, on a failed
-// presigned download, a live credential.
-func TestCLIErrorHookScrubsThePayload(t *testing.T) {
+func TestCommandTelemetryScrubsThePayload(t *testing.T) {
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("GO_ENV", "")
 	t.Setenv("NODE_ENV", "")
@@ -46,29 +37,28 @@ func TestCLIErrorHookScrubsThePayload(t *testing.T) {
 	client := &capturingClient{}
 	tracker := &telemetry.Tracker{Client: client}
 
-	hook := cliErrorHook(tracker)
-	hook(errors.New("open " + secretPath + ": permission denied"))
+	tracker.TrackEvent("app_command_fetch_error", map[string]any{"error": "open " + secretPath + ": permission denied"})
 
 	if len(client.events) != 1 {
 		t.Fatalf("got %d events, want 1", len(client.events))
 	}
 	ev := client.events[0]
-	if ev.name != "cli_error" {
-		t.Errorf("event name = %q, want cli_error", ev.name)
+	if ev.name != "app_command_fetch_error" {
+		t.Errorf("event name = %q, want app_command_fetch_error", ev.name)
 	}
 	text, _ := ev.props["error"].(string)
 	if strings.Contains(text, home) {
-		t.Errorf("cli_error payload carries the home directory off-box:\n\t%s", text)
+		t.Errorf("app_command_fetch_error payload carries the home directory off-box:\n\t%s", text)
 	}
 	if !strings.Contains(text, "permission denied") {
-		t.Errorf("cli_error payload lost the diagnostic part:\n\t%s", text)
+		t.Errorf("app_command_fetch_error payload lost the diagnostic part:\n\t%s", text)
 	}
 }
 
-// TestCLIErrorHookScrubsPresignedCredentials pins the credential case
+// TestCommandTelemetryScrubsPresignedCredentials pins the credential case
 // specifically: a failed media-import report download returns a *url.Error
 // carrying the signature query string.
-func TestCLIErrorHookScrubsPresignedCredentials(t *testing.T) {
+func TestCommandTelemetryScrubsPresignedCredentials(t *testing.T) {
 	t.Setenv("DO_NOT_TRACK", "")
 	t.Setenv("GO_ENV", "")
 	t.Setenv("NODE_ENV", "")
@@ -76,8 +66,7 @@ func TestCLIErrorHookScrubsPresignedCredentials(t *testing.T) {
 	client := &capturingClient{}
 	tracker := &telemetry.Tracker{Client: client}
 
-	cliErrorHook(tracker)(errors.New(
-		`Get "https://vip.s3.amazonaws.com/report.json?X-Amz-Signature=abc123def456": i/o timeout`))
+	tracker.TrackEvent("app_command_fetch_error", map[string]any{"error": `Get "https://vip.s3.amazonaws.com/report.json?X-Amz-Signature=abc123def456": i/o timeout`})
 
 	if len(client.events) != 1 {
 		t.Fatalf("got %d events, want 1", len(client.events))
@@ -85,7 +74,7 @@ func TestCLIErrorHookScrubsPresignedCredentials(t *testing.T) {
 	text, _ := client.events[0].props["error"].(string)
 	for _, secret := range []string{"X-Amz-Signature", "abc123def456"} {
 		if strings.Contains(text, secret) {
-			t.Errorf("cli_error payload carries %q off-box:\n\t%s", secret, text)
+			t.Errorf("app_command_fetch_error payload carries %q off-box:\n\t%s", secret, text)
 		}
 	}
 }

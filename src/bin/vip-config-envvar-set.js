@@ -39,15 +39,17 @@ export async function setEnvVarCommand( arg, opt ) {
 	// Help the user by uppercasing input.
 	const name = arg[ 0 ].trim().toUpperCase();
 
+	// A pasted NAME=value must never become part of a Tracks event.
+	const [ trackedName ] = name.split( '=', 1 );
 	const trackingParams = {
 		app_id: opt.app.id,
-		command: `${ baseUsage } ${ name }`,
+		command: `${ baseUsage } ${ trackedName }`,
 		env_id: opt.env.id,
 		from_file: Boolean( opt.fromFile ),
 		org_id: opt.app.organization.id,
 		org_sfid: opt.app.organization.salesforceId,
 		skip_confirm: Boolean( opt.skipConfirmation ),
-		variable_name: name,
+		variable_name: trackedName,
 	};
 
 	const envName = opt.env.type;
@@ -61,7 +63,7 @@ export async function setEnvVarCommand( arg, opt ) {
 		);
 
 		if ( ! yes ) {
-			trackEvent( 'wpcli_confirm_cancel', trackingParams ).catch( () => {} );
+			await trackEvent( 'wpcli_confirm_cancel', trackingParams );
 
 			console.log( 'Command cancelled' );
 			process.exit();

@@ -6,6 +6,7 @@ import chalk from 'chalk';
 import debugLib from 'debug';
 import { prompt } from 'enquirer';
 
+import { resetFeatureFlagsCache } from '../lib/api/feature-flags';
 import command, { containsAppEnvArgument } from '../lib/cli/command';
 import config from '../lib/cli/config';
 import * as exit from '../lib/cli/exit';
@@ -98,9 +99,13 @@ async function runLoginFlow() {
 
 	const { default: open } = await import( 'open' );
 
-	open( tokenURL, { wait: false } );
-
-	await trackEvent( 'login_command_browser_opened' );
+	try {
+		await open( tokenURL, { wait: false } );
+		await trackEvent( 'login_command_browser_opened' );
+	} catch {
+		// The URL is already displayed. Keep accepting a manually retrieved token.
+		await trackEvent( 'login_command_browser_error', { error: 'Browser launch failed' } );
+	}
 
 	const { token: tokenInput } = await prompt( {
 		type: 'password',
@@ -150,6 +155,7 @@ async function runLoginFlow() {
 	await tokenCache.clearAll();
 
 	// De-anonymize user for tracking
+	resetFeatureFlagsCache();
 	await aliasUser( token.id );
 
 	await trackEvent( 'login_command_token_submit_success' );

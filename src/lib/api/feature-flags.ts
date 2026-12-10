@@ -13,9 +13,13 @@ import type { IsVipQuery, IsVipQueryVariables } from './feature-flags.generated'
 // By deferring construction to the first call we ensure api.ts is fully
 // evaluated before API() is invoked.
 let api: ApolloClient | null = null;
+export function resetFeatureFlagsCache(): void {
+	api = null;
+}
+
 function getApi(): ApolloClient {
 	if ( ! api ) {
-		api = API( { silenceAuthErrors: true } );
+		api = API( { silenceAuthErrors: true, exitOnError: false } );
 	}
 	return api;
 }

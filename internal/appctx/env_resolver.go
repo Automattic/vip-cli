@@ -25,9 +25,11 @@ func WithEnvContext() Middleware {
 				envFlag = f.Value.String()
 			}
 
-			if envFlag == "" {
+			prompt := envFlag == ""
+			if prompt {
 				switch len(envs) {
 				case 0:
+					Track(cmd, "command_childcontext_fetch_error", "No child environments found")
 					return fmt.Errorf("app %q has no environments", ae.App.Name)
 				case 1:
 					ae.Env = envs[0]
@@ -36,11 +38,13 @@ func WithEnvContext() Middleware {
 				default:
 					ids := envIdentifiers(envs)
 					if !IsInteractive(cmd) {
+						Track(cmd, "command_childcontext_list_select_error", "Invalid environment selected")
 						return fmt.Errorf("--env is required (one of %s)", strings.Join(ids, ", "))
 					}
 					picked, err := Select(cmd,
 						fmt.Sprintf("Choose an environment for %s:", ae.App.Name), ids)
 					if err != nil {
+						Track(cmd, "command_childcontext_list_select_error", "Invalid environment selected")
 						return fmt.Errorf("--env is required (one of %s): %w",
 							strings.Join(ids, ", "), err)
 					}
@@ -51,10 +55,18 @@ func WithEnvContext() Middleware {
 			needle := strings.ToLower(envFlag)
 			for _, e := range envs {
 				if strings.ToLower(getEnvIdentifier(e)) == needle {
+					if prompt {
+						Track(cmd, "command_childcontext_list_select_success", "")
+					}
 					ae.Env = e
 					cmd.SetContext(WithAppEnv(cmd.Context(), ae))
 					return next(cmd, args)
 				}
+			}
+			if prompt {
+				Track(cmd, "command_childcontext_list_select_error", "Invalid environment selected")
+			} else {
+				Track(cmd, "command_childcontext_param_error", "Invalid child environment")
 			}
 			return fmt.Errorf("environment %q not found on app %q; available: %s",
 				envFlag, ae.App.Name, strings.Join(envIdentifiers(envs), ", "))
@@ -71,6 +83,7 @@ func WithChildEnvContext() Middleware {
 		return inner(func(cmd *cobra.Command, args []string) error {
 			ae := FromContext(cmd.Context())
 			if ae != nil && ae.Env.Type == "production" {
+				Track(cmd, "command_childcontext_param_error", "Cannot use `production`")
 				return fmt.Errorf("this command cannot run on production environments")
 			}
 			return next(cmd, args)

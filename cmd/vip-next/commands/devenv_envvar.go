@@ -29,8 +29,10 @@ func newDevEnvEnvvarCmd() *cobra.Command {
 	return ev
 }
 
+type missingEnvVarError struct{ error }
+
 func envvarGetCmd() *cobra.Command {
-	c := &cobra.Command{Use: "get <name>", Short: "Get a variable", Args: cobra.ExactArgs(1), SilenceUsage: true, SilenceErrors: true,
+	c := &cobra.Command{Use: "get <name>", Short: "Get a variable", Args: appctx.PositionalArgs(1, 1), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			slug, err := ResolveSlug(cmd)
 			if err != nil {
@@ -44,7 +46,7 @@ func envvarGetCmd() *cobra.Command {
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("variable %q is not set", name)
+				return &missingEnvVarError{fmt.Errorf("variable %q is not set", name)}
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), v)
 			return nil
@@ -104,7 +106,7 @@ func envvarListCmd() *cobra.Command {
 
 func envvarSetCmd() *cobra.Command {
 	var fromFile string
-	c := &cobra.Command{Use: "set <name> [value]", Short: "Set a variable", Args: cobra.RangeArgs(1, 2), SilenceUsage: true, SilenceErrors: true,
+	c := &cobra.Command{Use: "set <name> [value]", Short: "Set a variable", Args: appctx.PositionalArgs(1, 2), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			slug, err := ResolveSlug(cmd)
 			if err != nil {
@@ -159,7 +161,7 @@ func envvarSetCmd() *cobra.Command {
 }
 
 func envvarDeleteCmd() *cobra.Command {
-	c := &cobra.Command{Use: "delete <name>", Short: "Delete a variable", Args: cobra.ExactArgs(1), SilenceUsage: true, SilenceErrors: true,
+	c := &cobra.Command{Use: "delete <name>", Short: "Delete a variable", Args: appctx.PositionalArgs(1, 1), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			slug, err := ResolveSlug(cmd)
 			if err != nil {
@@ -176,7 +178,7 @@ func envvarDeleteCmd() *cobra.Command {
 			// (vip-dev-env-envvar-delete.js:51-54). Reporting success for a
 			// delete that removed nothing hides a typo'd name in a script.
 			if !removed {
-				return fmt.Errorf("The environment variable %q does not exist", name)
+				return &missingEnvVarError{fmt.Errorf("The environment variable %q does not exist", name)}
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Deleted %q. Restart the environment for the change to take effect.\n", name)
 			return nil

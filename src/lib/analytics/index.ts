@@ -1,5 +1,6 @@
 import debugLib from 'debug';
 
+import { cliProperties } from './properties';
 import env from '../env';
 
 import type Tracks from './clients/tracks';
@@ -7,15 +8,13 @@ import type { Response } from 'undici';
 
 const debug = debugLib( '@automattic/vip:analytics' );
 
-/* eslint-disable camelcase */
-const client_info = {
-	cli_version: env.app.version,
+const clientInfo = {
+	...cliProperties,
 	os_name: env.os.name,
 	os_version: env.os.version,
 	os_arch: env.os.arch,
 	node_version: env.node.version,
 };
-/* eslint-enable camelcase */
 
 export default class Analytics {
 	constructor( private readonly client: Tracks ) {}
@@ -30,9 +29,8 @@ export default class Analytics {
 		}
 
 		return this.client.trackEvent( name, {
-			// eslint-disable-next-line camelcase
-			...client_info,
 			...props,
+			...clientInfo,
 		} );
 	}
 }

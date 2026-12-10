@@ -61,7 +61,8 @@ func runConfigSoftwareGet(cmd *cobra.Command, args []string) (any, error) {
 	}
 
 	cfg := GetConfig()
-	trackEvent("config_software_get_execute", map[string]any{"args": args})
+	props := softwareTrackingInfo(ae, args)
+	trackEvent("config_software_get_execute", props)
 
 	// Validate --include values before hitting the network.
 	includes, _ := cmd.Flags().GetStringArray("include")
@@ -161,7 +162,7 @@ func runConfigSoftwareGet(cmd *cobra.Command, args []string) (any, error) {
 		rows = append(rows, orderedRow)
 	}
 
-	trackEvent("config_software_get_success", map[string]any{"args": args})
+	trackEvent("config_software_get_success", props)
 	return rows, nil
 }
 

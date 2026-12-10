@@ -4,14 +4,19 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	json "encoding/json/v2"
 
+	"github.com/Automattic/vip/cmd/vip-next/commands"
 	"github.com/Automattic/vip/internal/auth"
 	"github.com/Automattic/vip/internal/keychain"
+	"github.com/Automattic/vip/internal/telemetry"
 )
 
 type bootstrapBackend struct {
@@ -419,5 +424,60 @@ func TestWithAuthenticatedSessionRejectsInvalidEnvironmentPATWithoutLogin(t *tes
 	})
 	if err == nil || !strings.Contains(err.Error(), "VIP_CLI_TOKEN") || loginCalls != 0 {
 		t.Fatalf("error = %v, login calls = %d", err, loginCalls)
+	}
+}
+
+func TestLoginRefreshesStaffStatusBeforeAlias(t *testing.T) {
+	t.Setenv("VIP_PROXY", "")
+	t.Setenv("DO_NOT_TRACK", "")
+	t.Setenv("GO_ENV", "")
+	t.Setenv("NODE_ENV", "")
+	for _, tc := range []struct{ name, previousToken string }{{"first login", ""}, {"switch account", "existing-session"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := validBootstrapRaw(t, 12)
+			store := auth.NewStore(newBootstrapKeychain(&bootstrapBackend{}))
+			lookups := 0
+			events := map[string]string{}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/graphql" {
+					lookups++
+					staff := r.Header.Get("Authorization") == "Bearer "+raw
+					if staff {
+						saved, err := store.LoadPrimary()
+						if err != nil || saved != raw {
+							t.Error("new credential was not saved before staff lookup")
+						}
+					}
+					fmt.Fprintf(w, `{"data":{"me":{"isVIP":%t}}}`, staff)
+					return
+				}
+				if err := r.ParseForm(); err != nil {
+					t.Error(err)
+					return
+				}
+				events[r.PostForm.Get("events[0][_en]")] = r.PostForm.Get("events[0][is_vip]")
+			}))
+			defer srv.Close()
+			tracker := &telemetry.Tracker{Client: &telemetry.TracksClient{Endpoint: srv.URL + "/tracks", UserID: "fixture"}}
+			commands.ConfigureStaffLookup(tracker, srv.URL, tc.previousToken)
+			flow := commands.NewLoginFlow(srv.URL, store, tracker)
+			flow.Stdout = io.Discard
+			flow.Confirm = func(string) (bool, error) { return true, nil }
+			flow.OpenURL = func(string) error { return nil }
+			flow.ReadToken = func() (string, error) { return raw, nil }
+			if _, err := flow.Run(); err != nil {
+				t.Fatal(err)
+			}
+			if events["vip_cli_login_command_execute"] != "false" || events["vip_cli__alias_user"] != "true" || events["vip_cli_login_command_token_submit_success"] != "true" {
+				t.Fatalf("staff status by event: %v", events)
+			}
+			want := 1
+			if tc.previousToken != "" {
+				want++
+			}
+			if lookups != want {
+				t.Errorf("got %d staff queries, want one per credential (%d)", lookups, want)
+			}
+		})
 	}
 }

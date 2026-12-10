@@ -48,6 +48,7 @@ type Create func(ctx context.Context) error
 
 // RunOpts configures Run. Tracker must carry the prepare/generate steps.
 type RunOpts struct {
+	OnError  func(kind string)
 	Fetch    Fetch
 	Create   Create
 	Tracker  *tui.ProgressTracker
@@ -76,6 +77,10 @@ func Run(ctx context.Context, opts RunOpts) error {
 		logf = func(string) {}
 	}
 
+	onError := opts.OnError
+	if onError == nil {
+		onError = func(string) {}
+	}
 	job, err := opts.Fetch(ctx)
 	if err != nil {
 		return fmt.Errorf("Couldn't create a new database backup job: %s", err.Error())
@@ -89,6 +94,7 @@ func Run(ctx context.Context, opts RunOpts) error {
 		if err := opts.Create(ctx); err != nil {
 			_ = opts.Tracker.StepFailed(StepPrepare)
 			if retryAfter, ok := RateLimitInfo(err); ok {
+				onError("rate_limit_exceeded")
 				// backup-db.ts:172-181. Node's template literal ends with
 				// a stray tab before the closing backtick; normalized to a
 				// plain newline here.
@@ -96,6 +102,7 @@ func Run(ctx context.Context, opts RunOpts) error {
 					FormatDuration(time.Now(), retryAfter),
 					color.GreenString("vip @app.env export sql"))
 			}
+			onError("db_backup_job_creation_failed")
 			return fmt.Errorf("Couldn't create a new database backup job: %s", err.Error())
 		}
 	}
@@ -110,6 +117,7 @@ func Run(ctx context.Context, opts RunOpts) error {
 	if _, err := poll.Until(ctx, opts.Fetch, interval,
 		func(j *Job) bool { return j == nil || !j.InProgressLock }, timeout); err != nil {
 		_ = opts.Tracker.StepFailed(StepGenerate)
+		onError("db_backup_job_failed")
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}

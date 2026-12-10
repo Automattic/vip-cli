@@ -9,6 +9,7 @@ import {
 	getEnvironmentName,
 	getEnvironmentStartCommand,
 	getEnvTrackingInfo,
+	handleCLIException,
 	processComponentOptionInput,
 	promptForText,
 	promptForComponent,
@@ -20,6 +21,10 @@ import {
 } from '../../../src/lib/dev-environment/dev-environment-cli';
 import * as devEnvConfiguration from '../../../src/lib/dev-environment/dev-environment-configuration-file';
 import * as devEnvCore from '../../../src/lib/dev-environment/dev-environment-core';
+import { trackEvent } from '../../../src/lib/tracker';
+import UserError from '../../../src/lib/user-error';
+
+jest.mock( '../../../src/lib/tracker', () => ( { trackEvent: jest.fn() } ) );
 
 jest.spyOn( console, 'log' ).mockImplementation( () => {} );
 
@@ -648,5 +653,16 @@ describe( 'lib/dev-environment/dev-environment-cli', () => {
 				media_redirect_domain: 'example.com',
 			} );
 		} );
+	} );
+} );
+
+it( 'tracks dev-env user errors before rethrowing without sending input or a stack', async () => {
+	const err = new UserError( 'invalid private input' );
+	await expect(
+		handleCLIException( err, 'dev_env_exec_command_error', { slug: 'example' } )
+	).rejects.toBe( err );
+	expect( trackEvent ).toHaveBeenCalledWith( 'dev_env_exec_command_error', {
+		slug: 'example',
+		failure: 'User error',
 	} );
 } );

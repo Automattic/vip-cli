@@ -13,7 +13,7 @@ func TestBuildImportValidationError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg, problems := buildImportValidationError(res)
+	msg, problems, _ := buildImportValidationError(res)
 	if problems == 0 {
 		t.Fatal("fixture must produce problems")
 	}
@@ -34,7 +34,7 @@ func TestBuildImportValidationErrorDuplicateTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg, problems := buildImportValidationError(res)
+	msg, problems, _ := buildImportValidationError(res)
 	if problems == 0 || !strings.Contains(msg, "Duplicate table names were found: wp_posts") {
 		t.Errorf("problems=%d msg=%q", problems, msg)
 	}

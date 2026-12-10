@@ -219,7 +219,6 @@ export async function validateLargeArchiveFiles(
 	} catch ( error ) {
 		await track( 'deploy_app_command_error', {
 			error_type: 'large-archive-file-verify-failed',
-			verify_error: ( error as Error ).message,
 		} );
 
 		return exit.withError(
@@ -235,7 +234,7 @@ export async function validateLargeArchiveFiles(
 
 	await track( 'deploy_app_command_error', {
 		error_type: 'large-archive-files',
-		large_archive_files: largeArchiveFiles.map( file => file.path ),
+		large_archive_file_count: largeArchiveFiles.length,
 	} );
 
 	return exit.withError( getLargeArchiveFilesMessage( largeArchiveFiles ) );

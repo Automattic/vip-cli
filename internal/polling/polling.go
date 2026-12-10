@@ -9,6 +9,8 @@ import (
 
 // Opts configures Loop behavior.
 type Opts struct {
+	// BeforeFetch observes the effective delay, including server hints and backoff.
+	BeforeFetch      func(request int, delay time.Duration)
 	InitialLimit     int           // limit used on the first fetch
 	FollowLimit      int           // limit used on subsequent fetches (Node: LIMIT_MAX)
 	DefaultInterval  time.Duration // sleep when server doesn't hint a delay
@@ -52,10 +54,13 @@ func Loop(ctx context.Context, opts Opts, fetch Fetch) error {
 		delay     = opts.DefaultInterval
 	)
 
-	for {
+	for request := 1; ; request++ {
 		limit := opts.InitialLimit
 		if !firstCall {
 			limit = opts.FollowLimit
+		}
+		if opts.BeforeFetch != nil {
+			opts.BeforeFetch(request, delay)
 		}
 		page, err := fetch(ctx, after, limit)
 		if err != nil {

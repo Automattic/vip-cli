@@ -11,6 +11,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -58,28 +59,7 @@ func run(argv []string) error {
 	if tracker == nil {
 		tracker = &telemetry.Tracker{Disabled: true}
 	}
-	exit.RegisterErrorHook(cliErrorHook(tracker))
 	return runWithDeps(argv, productionRunDeps(tracker))
-}
-
-// cliErrorHook builds the exit hook that reports a failed invocation to
-// analytics.
-//
-// NOTE FOR REVIEW — this event has no Node counterpart. The Node CLI registers
-// no error hook and never sends error text anywhere, so everything this posts
-// to public-api.wordpress.com is surface the Go rewrite added. Errors here
-// routinely interpolate absolute local paths, and at least one path (a failed
-// presigned download) used to interpolate a live credential, so the text is
-// scrubbed before it leaves. See telemetry.ScrubErrorText for what goes.
-//
-// Scrubbing is the conservative fix. Deleting the hook is the parity-strict
-// one; that call belongs to the repo owner, not to this change.
-func cliErrorHook(tracker *telemetry.Tracker) func(error) {
-	return func(err error) {
-		tracker.TrackEvent("cli_error", map[string]any{
-			"error": telemetry.ScrubErrorText(err.Error()),
-		})
-	}
 }
 
 func runWithDeps(argv []string, deps runDeps) error {
@@ -123,7 +103,12 @@ func runWithDeps(argv []string, deps runDeps) error {
 		rootRef.SetArgs(prepareArgs(rootRef, rewritten))
 		finish := installUpdateNotifier(rootRef, deps.StartUpdateNotice)
 		defer finish()
-		return rootRef.Execute()
+		cmd, err := rootRef.ExecuteContextC(appctx.WithEventTracker(context.Background(), deps.Tracker))
+		// Cobra rejects unknown root commands in Find, before Args or flag hooks run.
+		if cmd == rootRef && err != nil && strings.HasPrefix(err.Error(), "unknown command ") {
+			appctx.Track(rootRef, "command_validation_error", "Invalid subcommand")
+		}
+		return err
 	}
 
 	// Auth bypass: if argv doesn't qualify, require a valid token. Use the
@@ -179,7 +164,9 @@ func configureAuthenticated(
 	rechallengeRunner := &rechallenge.Runner{
 		Client:     &rechallenge.Client{APIHost: apiHost, BearerToken: session.Raw},
 		TokenCache: elevatedCache,
+		Tracker:    telemetryLoginTracker{Tracker: tracker},
 	}
+	commands.ConfigureStaffLookup(tracker, apiHost, session.Raw)
 	// On logout (or any token Delete) clear the elevated-token cache.
 	session.Store.OnDelete = elevatedCache.ClearAll
 
@@ -244,6 +231,9 @@ func configureBypassed(apiHost string, store *auth.Store, tracker *telemetry.Tra
 	middleware := []gql.Middleware{
 		gql.NewErrorMiddleware(gql.ErrorConfig{ExitOnError: true}),
 		gql.NewRetryMiddleware(gql.RetryConfig{}),
+	}
+	if tok, parseErr := auth.ParseToken(raw); parseErr == nil && tok.Valid() {
+		commands.ConfigureStaffLookup(tracker, apiHost, raw)
 	}
 	patMiddleware := middleware
 	if err != nil && auth.EnvironmentTokenConfigured() {
