@@ -29,6 +29,7 @@ func DevEnvCmd() *cobra.Command {
 		devEnvLogsCmd(),
 		devEnvSyncCmd(),
 		devEnvEnvvarCmd(),
+		devEnvEdgeWorkerCmd(),
 		devEnvImportCmd(),
 	)
 	installDevEnvTelemetry(root)

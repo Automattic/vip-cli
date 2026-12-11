@@ -85,7 +85,7 @@ func TestOutputAndConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	active := false
-	msg := PartialFailureMessage(&ApplyError{FailedName: "a", Stage: "enable", UploadCompleted: true, ActiveAfterUpload: &active, Cause: errors.New("bad\nerror"), UnappliedNames: []string{"b"}})
+	msg := PartialFailureMessage(&ApplyError{FailedName: "a", Stage: "enable", UploadCompleted: true, ActiveAfterUpload: &active, Cause: errors.New("bad\nerror"), UnappliedNames: []string{"b"}}, "vip edge-workers get a", "vip edge-workers list")
 	if !strings.Contains(msg, "Final active state is unknown") || !strings.Contains(msg, `Cause: bad\u000aerror`) {
 		t.Fatal(msg)
 	}

@@ -151,6 +151,43 @@ _any_ mutation whose response carries `elevated-permission-required`. The moment
 step-up for a mutation Node users need, the Node CLI has no handler and hard-fails — meaning the
 ability to revert leaves on the server's schedule, not ours.
 
+### Testing Edge Workers on a Go dev-env URL
+
+Use the same worker project and build command for hosted and local environments.
+For a running local site, select the slug under `dev-env edge-workers`.
+
+```sh
+vip-next edge-workers build my-worker
+vip-next dev-env edge-workers deploy my-worker --skip-build --slug example
+vip-next dev-env edge-workers get my-worker --slug example
+vip-next dev-env edge-workers enable my-worker --slug example
+# Visit the site's normal HTTP or HTTPS URL.
+vip-next dev-env edge-workers disable my-worker --slug example
+```
+
+A new deployment starts inactive. Redeploying replaces its bytes and preserves
+its active state. Use `deploy --enable` to activate after deployment. Enable
+and disable use the stored artifact by name, including from outside the source
+project. Disable retains the deployment and its source. Delete removes it.
+Use `list --format json` to inspect the site's deployments. The registry and
+active selection persist across Go dev-env restarts.
+
+Local sites use the hosted defaults of 20 deployments and 256 KiB per module.
+Hosted sites can have a site-specific deployment quota. Local `validate`
+checks WebAssembly structure and exported hook signatures.
+Activation also checks that the prebuilt VIP runtime loaded the selected
+modules and waits for Traefik to route to WordPress. Hosted validation also
+executes hooks on synthetic inputs. To exercise real hook behavior locally,
+send a request to the site. Matching active workers run in creation order,
+with origin paths evaluated after client-request mutations. Local tests cover
+uncached requests. Production cache hits, outbound fetch and cross-edge state
+require hosted testing.
+
+Sites using the earlier single-worker preview show their existing active worker
+under the name `local`, the only name stored by that version. Use
+`dev-env edge-workers disable local --slug example` before enabling its named
+replacement if both would match the same requests.
+
 ---
 
 ## 4b. Differential expansion — RESOLVED

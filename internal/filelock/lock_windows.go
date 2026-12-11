@@ -1,15 +1,14 @@
-package update
+package filelock
 
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"golang.org/x/sys/windows"
 )
 
-func AcquireLock(cli string) (func() error, error) {
-	f, err := os.OpenFile(filepath.Join(filepath.Dir(cli), "."+filepath.Base(cli)+".update.lock"), os.O_CREATE|os.O_RDWR, 0600)
+func Acquire(path string) (func() error, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}

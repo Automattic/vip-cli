@@ -132,6 +132,16 @@ var nodeShortFlags = map[string]map[string]string{
 	"vip-next dev-env sync":    {},
 	"vip-next dev-env sync sql": {"app": "a", "env": "e", "slug": "s", "table": "t",
 		"wpcli-command": "w", "config-file": "c", "force": "f"},
+	// Go-only Compose worker testing uses the usual dev-env slug shorthand.
+	"vip-next dev-env edge-workers":          {},
+	"vip-next dev-env edge-workers validate": {"slug": "s", "path": "p"},
+	"vip-next dev-env edge-workers deploy":   {"slug": "s", "path": "p"},
+	"vip-next dev-env edge-workers enable":   {"slug": "s"},
+	"vip-next dev-env edge-workers disable":  {"slug": "s"},
+	"vip-next dev-env edge-workers delete":   {"slug": "s", "force": "f"},
+	"vip-next dev-env edge-workers get":      {"slug": "s"},
+	"vip-next dev-env edge-workers list":     {"slug": "s", "format": "f"},
+
 	"vip-next dev-env envvar":         {},
 	"vip-next dev-env envvar get":     {"slug": "s"},
 	"vip-next dev-env envvar get-all": {"slug": "s", "format": "f"},
