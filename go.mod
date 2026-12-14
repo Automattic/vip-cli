@@ -16,7 +16,7 @@ require (
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
-	github.com/vektah/gqlparser/v2 v2.5.64
+	github.com/vektah/gqlparser/v2 v2.5.65
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/crypto v0.60.0
 	golang.org/x/mod v0.43.0
