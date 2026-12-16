@@ -12,10 +12,10 @@ import (
 func newEdgeWorkersListCmd(deps edgeWorkersDeps) *cobra.Command {
 	c := &cobra.Command{Use: "list", Short: "List the edge workers deployed to an environment.", Example: "  vip-next @example-app.production edge-workers list"}
 	addFormatFlagWithShort(c)
-	return buildAppEnvRenderableCmd(c, "table", []string{"table", "csv", "json"}, func(c *cobra.Command, args []string) (any, error) {
+	return deps.target(c, false).WithRenderableRun(appctx.WithFormat(c, "table", "table", "csv", "json")(func(c *cobra.Command, args []string) (any, error) {
 		edgeWorkersTrack(c, "list_command_execute", nil)
 		ae := appctx.FromContext(c.Context())
-		workers, err := deps.Service.API.List(c.Context(), ae.App.ID, ae.Env.ID)
+		workers, err := deps.service(c).API.List(c.Context(), ae.App.ID, ae.Env.ID)
 		if err != nil {
 			return nil, edgeError(c, "list", nil, err)
 		}
@@ -28,18 +28,18 @@ func newEdgeWorkersListCmd(deps edgeWorkersDeps) *cobra.Command {
 		}
 		trackEvent("command_output", map[string]any{"format": format})
 		return edgeworkers.ListRows(workers, format), nil
-	})
+	}))
 }
 func newEdgeWorkersGetCmd(deps edgeWorkersDeps) *cobra.Command {
 	c := &cobra.Command{Use: "get <name>", Short: "Retrieve details for a single deployed edge worker.", Example: "  vip-next @example-app.production edge-workers get my-worker\n  vip-next @example-app.production edge-workers get my-worker --source"}
-	c.Flags().BoolP("source", "s", false, "Print the stored source code for the worker.")
-	return edgeRemote(c, true, func(c *cobra.Command, args []string) error {
+	c.Flags().BoolP("source", deps.shortS(), false, "Print the stored source code for the worker.")
+	return deps.target(c, true).WithRun(func(c *cobra.Command, args []string) error {
 		props := edgeNameProps(args)
 		edgeWorkersTrack(c, "get_command_execute", props)
 		ae := appctx.FromContext(c.Context())
 		source := edgeBool(c, "source")
 		name := edgeName(args)
-		w, err := deps.Service.API.Get(c.Context(), ae.App.ID, ae.Env.ID, name, source)
+		w, err := deps.service(c).API.Get(c.Context(), ae.App.ID, ae.Env.ID, name, source)
 		if err != nil {
 			return edgeError(c, "get", args, err)
 		}
@@ -56,8 +56,8 @@ func newEdgeWorkersValidateCmd(deps edgeWorkersDeps) *cobra.Command {
 	c := &cobra.Command{Use: "validate [name]", Short: "Validate worker(s) against an environment without deploying.", Example: "  vip-next @example-app.develop edge-workers validate my-worker\n  vip-next @example-app.develop edge-workers validate --all\n  vip-next @example-app.develop edge-workers validate my-worker --skip-build"}
 	path := edgePathFlag(c)
 	c.Flags().Bool("all", false, "Validate every worker in the project.")
-	c.Flags().BoolP("skip-build", "s", false, "Validate a previously compiled artifact without recompiling.")
-	return edgeRemote(c, false, func(c *cobra.Command, args []string) error {
+	c.Flags().BoolP("skip-build", deps.shortS(), false, "Validate a previously compiled artifact without recompiling.")
+	return deps.target(c, false).WithRun(func(c *cobra.Command, args []string) error {
 		props := edgeNameProps(args)
 		props["all"] = edgeBool(c, "all")
 		edgeWorkersTrack(c, "validate_command_execute", props)
@@ -72,7 +72,7 @@ func newEdgeWorkersValidateCmd(deps edgeWorkersDeps) *cobra.Command {
 			if err != nil {
 				return edgeError(c, "validate", args, err)
 			}
-			result, err := deps.Service.API.Validate(c.Context(), ae.Env.ID, art.Base64)
+			result, err := deps.service(c).API.Validate(c.Context(), ae.Env.ID, art.Base64)
 			if err != nil {
 				return edgeError(c, "validate", args, err)
 			}

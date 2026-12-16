@@ -42,7 +42,14 @@ var devEnvEventNames = map[string]string{
 	"import media": "dev_env_import_media_command_", "sync sql": "dev_env_sync_sql_command_",
 	"envvar get": "dev_env_envvar_get_command_", "envvar get-all": "dev_env_envvar_get_all_command_",
 	"envvar list": "dev_env_envvar_list_command_", "envvar set": "dev_env_envvar_set_command_",
-	"envvar delete": "dev_env_envvar_delete_command_",
+	"envvar delete":         "dev_env_envvar_delete_command_",
+	"edge-workers validate": "dev_env_edge_workers_validate_command_",
+	"edge-workers deploy":   "dev_env_edge_workers_deploy_command_",
+	"edge-workers enable":   "dev_env_edge_workers_enable_command_",
+	"edge-workers disable":  "dev_env_edge_workers_disable_command_",
+	"edge-workers delete":   "dev_env_edge_workers_delete_command_",
+	"edge-workers get":      "dev_env_edge_workers_get_command_",
+	"edge-workers list":     "dev_env_edge_workers_list_command_",
 }
 
 // installDevEnvTelemetry wraps leaves after their middleware is built. Slug
