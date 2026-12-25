@@ -18,7 +18,7 @@ export class KeychainProbeError extends UserError {
 }
 
 export async function getKeychain(): Promise< Keychain > {
-	if ( typeof keychain !== 'undefined' ) {
+	if ( keychain !== undefined ) {
 		return keychain;
 	}
 

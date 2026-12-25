@@ -68,7 +68,8 @@ export class KeychainError extends UserError {
 		const reason = ( cause instanceof Error ? cause.message : String( cause ) )
 			.trim()
 			.replace( /\.$/, '' );
-		super( `Unable to ${ failure }${ reason && `: ${ reason }` }. ${ advice }`, { cause } );
+		const reasonSuffix = reason ? `: ${ reason }` : '';
+		super( `Unable to ${ failure }${ reasonSuffix }. ${ advice }`, { cause } );
 		this.name = 'KeychainError';
 	}
 }
