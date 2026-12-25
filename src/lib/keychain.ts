@@ -1,26 +1,45 @@
 import debugLib from 'debug';
 
 import { Insecure } from './keychain/insecure';
+import UserError from './user-error';
 
 import type { Keychain } from './keychain/keychain';
 
 let keychain: Keychain;
 const debug = debugLib( '@automattic/vip:keychain' );
 
+export class KeychainProbeError extends UserError {
+	constructor( cause: unknown ) {
+		super( 'Unable to read from the system keychain. Retry from a session with keychain access.', {
+			cause,
+		} );
+		this.name = 'KeychainProbeError';
+	}
+}
+
 export async function getKeychain(): Promise< Keychain > {
-	if ( typeof keychain === 'undefined' ) {
-		try {
-			const { Secure } = await import( './keychain/secure.js' );
-			const kc = new Secure();
-			// We don't know if the secure keychain is actually usable until we try to communicate with it.
-			await kc.getPassword( 'non-existent-password-fraude-perit-virtus' );
-			debug( 'Using Secure keychain' );
-			keychain = kc;
-		} catch ( error ) {
-			debug( 'Cannot use Secure keychain; falling back to Insecure keychain (Details: %o)', error );
-			keychain = new Insecure( 'vip-go-cli' );
-		}
+	if ( typeof keychain !== 'undefined' ) {
+		return keychain;
 	}
 
+	let secure: Keychain;
+	try {
+		const { Secure } = await import( './keychain/secure.js' );
+		secure = new Secure();
+	} catch ( error ) {
+		debug( 'Cannot load Secure keychain; falling back to Insecure keychain (Details: %o)', error );
+		keychain = new Insecure( 'vip-go-cli' );
+		return keychain;
+	}
+
+	try {
+		// A missing item resolves to null. A rejected lookup might mean the store is locked.
+		await secure.getPassword( 'non-existent-password-fraude-perit-virtus' );
+	} catch ( error ) {
+		throw new KeychainProbeError( error );
+	}
+
+	debug( 'Using Secure keychain' );
+	keychain = secure;
 	return keychain;
 }

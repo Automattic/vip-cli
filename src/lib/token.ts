@@ -2,7 +2,7 @@ import { jwtDecode } from 'jwt-decode';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { API_HOST, PRODUCTION_API_HOST } from './api/constants';
-import { getKeychain } from './keychain';
+import { getKeychain, KeychainProbeError } from './keychain';
 import { Insecure } from './keychain/insecure';
 import UserError from './user-error';
 
@@ -77,7 +77,12 @@ async function withKeychain< T >(
 	operation: KeychainOperation,
 	action: ( keychain: Keychain ) => Promise< T >
 ): Promise< T > {
-	const keychain = await getKeychain();
+	const keychain = await getKeychain().catch( err => {
+		if ( err instanceof KeychainProbeError ) {
+			throw new KeychainError( 'read', err.cause );
+		}
+		throw err;
+	} );
 	try {
 		return await action( keychain );
 	} catch ( err ) {

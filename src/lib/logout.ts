@@ -22,8 +22,11 @@ export default async (): Promise< void > => {
 	} catch ( err ) {
 		// A token that cannot be read cannot be revoked. Deleting it anyway would
 		// leave it valid on the server with no local copy.
+		if ( err instanceof KeychainError ) {
+			throw new KeychainError( 'revoke', err.cause );
+		}
 		if ( ! ( err instanceof InvalidTokenError ) ) {
-			throw err instanceof KeychainError ? new KeychainError( 'revoke', err.cause ) : err;
+			throw err;
 		}
 		debug( 'Skipping server-side logout; the stored value is not a token' );
 	}
