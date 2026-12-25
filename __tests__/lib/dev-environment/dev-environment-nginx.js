@@ -70,6 +70,7 @@ describe( 'dev-env materialization', () => {
 				muPlugins: { mode: 'image' },
 				appCode: enabled ? { mode: 'image' } : { mode: 'local', dir: '/tmp/customer' },
 				mailpit: enabled,
+				phpmyadmin: enabled,
 				photon: enabled,
 				elasticsearch: enabled,
 				mediaRedirectDomain: '',
@@ -80,7 +81,7 @@ describe( 'dev-env materialization', () => {
 		const config = load(
 			fs.readFileSync( path.join( getEnvironmentPath( 'services-unit' ), '.lando.yml' ), 'utf8' )
 		);
-		const { database, elasticsearch, mailpit } = config.services;
+		const { database, elasticsearch, mailpit, phpmyadmin } = config.services;
 		expect( database.services.ports ).toEqual( [ '127.0.0.1::3306' ] );
 		expect( elasticsearch && elasticsearch.services.ports ).toEqual(
 			enabled ? [ '127.0.0.1::9200' ] : undefined
@@ -88,6 +89,8 @@ describe( 'dev-env materialization', () => {
 		expect( mailpit && mailpit.services.ports ).toEqual(
 			enabled ? [ '127.0.0.1::1025', '127.0.0.1::8025' ] : undefined
 		);
+		expect( phpmyadmin?.services.ports ).toEqual( enabled ? [ '127.0.0.1::80' ] : undefined );
+		expect( Object.hasOwn( config.services, 'phpmyadmin' ) ).toBe( enabled );
 		expect( Object.hasOwn( config.services, 'elasticsearch' ) ).toBe( enabled );
 		expect( Object.hasOwn( config.services, 'mailpit' ) ).toBe( enabled );
 
