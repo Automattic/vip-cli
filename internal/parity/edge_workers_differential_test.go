@@ -418,6 +418,21 @@ func TestEdgeWorkersDifferentialParity(t *testing.T) {
 					}
 				}
 				results[side] = result
+				if name == "edge-workers-init" && result.ExitCode == 0 {
+					var pkg struct {
+						Dependencies map[string]string `json:"dependencies"`
+					}
+					data, err := os.ReadFile(filepath.Join(dir, "edge-workers", "package.json"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := json.Unmarshal(data, &pkg); err != nil {
+						t.Fatal(err)
+					}
+					if got := pkg.Dependencies["@automattic/vip-edge-workers-sdk"]; got != "0.7.1" {
+						t.Errorf("side %d scaffold SDK version = %q, want 0.7.1", side, got)
+					}
+				}
 				if name == "edge-workers-get-source" {
 					// Check readability independently: matching runtimes can share a bug.
 					_, source, found := strings.Cut(result.Stdout, "\nSource:\n")

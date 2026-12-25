@@ -115,13 +115,15 @@ describe( 'edge-workers toolchains', () => {
 			const project = path.join( tmp, 'proj' );
 			tc.scaffoldProject( project );
 
-			expect( readProjectDescriptor( project ).type ).toBe( 'assemblyscript' );
+			const descriptor = readProjectDescriptor( project );
+			expect( descriptor.type ).toBe( 'assemblyscript' );
+			expect( descriptor.sdk ).toBe( '@automattic/vip-edge-workers-sdk@0.7.1' );
 			expect( fs.existsSync( path.join( project, 'package.json' ) ) ).toBe( true );
 			expect( fs.existsSync( path.join( project, 'tsconfig.json' ) ) ).toBe( true );
 			expect( fs.existsSync( path.join( project, 'workers' ) ) ).toBe( true );
 
 			const pkg = JSON.parse( fs.readFileSync( path.join( project, 'package.json' ), 'utf8' ) );
-			expect( pkg.dependencies[ '@automattic/vip-edge-workers-sdk' ] ).toBe( '0.5.0' );
+			expect( pkg.dependencies[ '@automattic/vip-edge-workers-sdk' ] ).toBe( '0.7.1' );
 			expect( pkg.devDependencies.assemblyscript ).toBe( '0.27.0' );
 
 			const readme = fs.readFileSync( path.join( project, 'README.md' ), 'utf8' );
