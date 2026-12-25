@@ -230,6 +230,7 @@
   ],
   "allowScripts": {
     "ssh2@1.17.0": true,
+    "ssh2@2.0.0": true,
     "@github/keytar@7.10.6": true,
     "cpu-features@0.0.10": true,
     "protobufjs@7.6.5": true,
