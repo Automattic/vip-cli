@@ -29,6 +29,8 @@ describe( 'lib/analytics', () => {
 				'test_event',
 				expect.objectContaining( {
 					cli_version: expect.any( String ),
+					cli_runtime: 'node',
+					cli_runtime_version: process.versions.node,
 					os_name: expect.any( String ),
 					os_version: expect.any( String ),
 					os_arch: expect.any( String ),

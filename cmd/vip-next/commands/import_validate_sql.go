@@ -12,6 +12,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
+	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/sqlvalidation"
 )
 
@@ -32,7 +33,7 @@ func ImportValidateSQLCmd() *cobra.Command {
 			"Mirrors Node's `vip import validate-sql` (src/lib/validations/sql.ts). Compressed " +
 			"files (gzip, zip — detected from the file's contents, not its name) are not " +
 			"supported; extract first and re-run.",
-		Args: cobra.ExactArgs(1),
+		Args: appctx.PositionalArgs(1, 1),
 		RunE: runImportValidateSQL,
 	}
 }
@@ -95,30 +96,26 @@ func fileMetaIsCompressed(path string) bool {
 
 func runImportValidateSQL(cmd *cobra.Command, args []string) error {
 	path := args[0]
-	trackEvent("import_validate_sql_command_execute", map[string]any{"is_import": false})
 
 	if fileMetaIsCompressed(path) {
-		err := errors.New("Compressed files cannot be validated. Please extract the archive and re-run the command, providing the path to the extracted SQL file.")
-		trackEvent("import_validate_sql_command_error", map[string]any{"error": "compressed"})
-		return err
+		return errors.New("Compressed files cannot be validated. Please extract the archive and re-run the command, providing the path to the extracted SQL file.")
 	}
 
 	f, err := os.Open(path) // #nosec G304 -- path is a user-supplied CLI arg
 	if err != nil {
 		// Node parity: getReadInterface() wraps any open failure with a
 		// generic missing/unreadable message — see line-by-line.ts:29.
-		trackEvent("import_validate_sql_command_error", map[string]any{"error": "open"})
 		return errors.New("The file at the provided path is either missing or not readable. Please check the input and try again.")
 	}
 	defer f.Close()
 
 	res, err := sqlvalidation.Validate(f)
 	if err != nil {
-		trackEvent("import_validate_sql_command_error", map[string]any{"error": err.Error()})
 		return err
 	}
 
-	failureReport, problems, errorSummary := renderValidationReport(cmd.OutOrStdout(), res)
+	trackEvent("import_validate_sql_command_execute", map[string]any{"is_import": false})
+	failureReport, problems, problemsBeforeDuplicates := renderValidationReport(cmd.OutOrStdout(), res)
 
 	// Node parity (src/lib/validations/sql.ts::validate): when problemsFound
 	// > 0, Node calls exit.withError which exits 1. Mirror that so CI
@@ -127,7 +124,7 @@ func runImportValidateSQL(cmd *cobra.Command, args []string) error {
 	if problems > 0 {
 		trackEvent("import_validate_sql_command_failure", map[string]any{
 			"is_import": false,
-			"error":     errorSummary,
+			"error":     res.ErrorSummary(problemsBeforeDuplicates),
 		})
 		return errors.New(failureReport)
 	}
@@ -150,7 +147,7 @@ func runImportValidateSQL(cmd *cobra.Command, args []string) error {
 //     footer returned as one error string, so exit.withError places the whole
 //     report on stderr.
 //   - Info block on success.
-func renderValidationReport(w io.Writer, res *sqlvalidation.Result) (failureReport string, problems int, errorSummary map[string]int) {
+func renderValidationReport(w io.Writer, res *sqlvalidation.Result) (failureReport string, problems, problemsBeforeDuplicates int) {
 	// Node parity: src/lib/validations/sql.ts:413 emits log("Finished
 	// processing N lines.") + log("\n"). Both Node `log` calls add their
 	// own \n, producing TWO newlines total after the header (the literal
@@ -162,7 +159,6 @@ func renderValidationReport(w io.Writer, res *sqlvalidation.Result) (failureRepo
 	var errLines []string
 	var warnLines []string
 	var infoLines []string
-	errorSummary = make(map[string]int, len(res.Checks)+1)
 
 	for _, check := range res.Checks {
 		errs, warns, infos, p := formatCheck(check, false)
@@ -170,12 +166,11 @@ func renderValidationReport(w io.Writer, res *sqlvalidation.Result) (failureRepo
 		warnLines = append(warnLines, warns...)
 		infoLines = append(infoLines, infos...)
 		problems += p
-		errorSummary[check.Key] = len(check.Results)
 	}
 	// Node builds this summary before its separate duplicate-table check, so
 	// preserve that ordering even though the final failure count can be one
 	// higher when duplicate table names are the only finding.
-	errorSummary["problems_found"] = problems
+	problemsBeforeDuplicates = problems
 
 	// Duplicate table-name detection — Node sql.ts:442.
 	if dups := findDuplicateTables(res.TableNames); len(dups) > 0 {
@@ -196,12 +191,12 @@ func renderValidationReport(w io.Writer, res *sqlvalidation.Result) (failureRepo
 		// Node sql.ts:489: errorOutput joined with "\n", then bold red footer.
 		errLines = append(errLines, color.New(color.FgRed, color.Bold).Sprint(
 			"SQL validation failed due to "+strconv.Itoa(problems)+" error(s)"))
-		return strings.Join(errLines, "\n"), problems, errorSummary
+		return strings.Join(errLines, "\n"), problems, problemsBeforeDuplicates
 	}
 
 	// Success path: dump infos.
 	fmt.Fprintln(w, strings.Join(infoLines, "\n"))
 	fmt.Fprintln(w)
 
-	return "", 0, errorSummary
+	return "", 0, 0
 }

@@ -53,13 +53,14 @@ func runEnvvarGet(cmd *cobra.Command, args []string) error {
 	cfg := GetConfig()
 	debuglog.Printf(cmd.Context(), "@automattic/vip:bin:config:envvar", "Request: Get environment variable %q for app_id=%d env_id=%d", name, ae.App.ID, ae.Env.ID)
 
-	trackEvent("envvar_get_command_execute", map[string]any{"variable_name": name})
+	props := envvarTrackingInfo(cmd, ae, "get", name)
+	trackEvent("envvar_get_command_execute", props)
 	v, err := envvar.Get(cmd.Context(), cfg.GQLClient, ae.App.ID, ae.Env.ID, name)
 	if err != nil {
-		trackEvent("envvar_get_query_error", map[string]any{"variable_name": name, "error": err.Error()})
+		trackConfigError("envvar_get_query_error", props, err.Error())
 		return err
 	}
-	trackEvent("envvar_get_command_success", map[string]any{"variable_name": name})
+	trackEvent("envvar_get_command_success", props)
 
 	if v == nil {
 		// Node renders the name via JSON.stringify (quoted) — Go's %q matches.

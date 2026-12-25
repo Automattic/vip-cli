@@ -56,7 +56,7 @@ func NewDefault() *Tracker {
 		Client: &TracksClient{
 			Endpoint:  TracksEndpoint,
 			GetUserID: getUUID,
-			UserType:  TracksAnonUserType,
+			UserType:  TracksUserType,
 			UserAgent: "vip-next/" + version.Version,
 		},
 		UUIDStore: uuidStore,

@@ -1,6 +1,6 @@
 {
   "name": "@automattic/vip",
-  "version": "4.1.9-dev.0",
+  "version": "4.2.1-dev.0",
   "description": "The VIP Javascript library & CLI",
   "main": "index.js",
   "bin": {
@@ -151,7 +151,7 @@
     "typescript": "^6.0.2"
   },
   "dependencies": {
-    "@apollo/client": "4.3.8",
+    "@apollo/client": "4.3.12",
     "@automattic/vip-search-replace": "^2.0.0",
     "@json2csv/plainjs": "^7.0.3",
     "@wwa/single-line-log": "^1.1.4",
@@ -165,13 +165,13 @@
     "ejs": "^7.0.1",
     "enquirer": "2.4.1",
     "graphql": "17.1.0",
-    "graphql-tag": "2.12.7",
+    "graphql-tag": "2.13.0",
     "graphql-ws": "^6.2.0",
     "https-proxy-agent": "^9.0.0",
     "js-yaml": "^5.0.0",
     "jwt-decode": "4.0.0",
     "lando": "github:automattic/lando-cli#9ae6f4f7316dfebfbfb9acd626158388c58dfd44",
-    "node-stream-zip": "1.16.0",
+    "node-stream-zip": "1.17.0",
     "open": "^11.0.0",
     "proxy-from-env": "^2.0.0",
     "rxjs": "^7.8.2",
@@ -181,7 +181,7 @@
     "socket.io-stream": "npm:@wwa/socket.io-stream@^0.10.0",
     "socks-proxy-agent": "^10.0.0",
     "ssh2": "1.17.0",
-    "tar": "^7.4.0",
+    "tar": "^8.1.8",
     "undici": "^8.5.0",
     "update-notifier": "7.3.1",
     "xml2js": "^0.6.2"

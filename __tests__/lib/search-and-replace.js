@@ -8,6 +8,7 @@ import path from 'path';
 
 import * as prompt from '../../src/lib/cli/prompt';
 import { searchAndReplace } from '../../src/lib/search-and-replace';
+import { trackEvent } from '../../src/lib/tracker';
 import * as utils from '../../src/lib/utils';
 jest.mock( '../../src/lib/tracker', () => ( { trackEvent: jest.fn() } ) );
 // Import prompt as a module since that's how we implement it in lib/search-and-replace.js,
@@ -68,6 +69,11 @@ describe( 'lib/search-and-replace', () => {
 			binary
 		);
 
+		expect( trackEvent ).toHaveBeenLastCalledWith( 'searchreplace_completed', {
+			file_size: fs.statSync( testFilePath ).size,
+			sqldump_type: 'MYSQLDUMP',
+			time_to_run: expect.any( Number ),
+		} );
 		expect( usingStdOut ).toBe( false );
 		expect( outputFileName ).not.toBe( testFilePath );
 		expect( ownedDirs ).toContain( path.dirname( outputFileName ) );

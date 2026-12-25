@@ -120,6 +120,8 @@ func runWP(cmd *cobra.Command, args []string) error {
 	}
 
 	isSubShell := len(args) == 0
+	props := wpEventProps(ae, args)
+	trackEvent("wpcli_command_execute", props)
 
 	if !isSubShell && ae.Env.Type == "production" && !wpYes {
 		// Node parity (vip-wp.js:379-391): the production gate is a
@@ -135,7 +137,7 @@ func runWP(cmd *cobra.Command, args []string) error {
 			fmt.Sprintf("Are you sure you want to run this command on %s for site %s?",
 				formatEnvironment(ae.Env.Type), ae.App.Name), false)
 		if perr != nil || !ok {
-			trackEvent("wpcli_confirm_cancel", nil)
+			trackEvent("wpcli_confirm_cancel", props)
 			fmt.Fprintln(out, "Command cancelled")
 			return nil
 		}
@@ -149,7 +151,7 @@ func runWP(cmd *cobra.Command, args []string) error {
 
 func runWPShell(cmd *cobra.Command, ae *appctx.AppEnv, info *wpEnvInfo) error {
 	out := cmd.OutOrStdout()
-	trackEvent("wpcli_command_execute", map[string]any{"method": "subshell"})
+	props := wpEventProps(ae, nil)
 	fmt.Fprintf(out, "Welcome to the WP-CLI shell for the %s environment of %s (%s)!\n",
 		formatEnvironment(ae.Env.Type), ae.App.Name, info.PrimaryDomainName)
 	identifier := ae.Env.Type
@@ -176,6 +178,9 @@ func runWPShell(cmd *cobra.Command, ae *appctx.AppEnv, info *wpEnvInfo) error {
 		cancel()
 		signal.Stop(signals)
 		<-signalDone
+		if receivedSignal == syscall.SIGINT {
+			trackEvent("wpcli_cancel_command", props)
+		}
 		if receivedSignal != nil {
 			exit.WithCode(128+int(receivedSignal.(syscall.Signal)), nil)
 		}
@@ -214,7 +219,7 @@ func runWPShell(cmd *cobra.Command, ae *appctx.AppEnv, info *wpEnvInfo) error {
 			interruptMu.Unlock()
 			cmd.SetContext(commandCtx)
 			commandInput := input.Reader(commandCtx)
-			err := runWPWebsocketCommand(cmd, ae, command, true, commandInput)
+			err := runWPWebsocketCommand(cmd, ae, command, true, commandInput, props)
 			commandCancel()
 			_ = commandInput.Close()
 			cmd.SetContext(ctx)
@@ -223,6 +228,7 @@ func runWPShell(cmd *cobra.Command, ae *appctx.AppEnv, info *wpEnvInfo) error {
 			interrupted := commandInterrupted
 			interruptMu.Unlock()
 			if interrupted && ctx.Err() == nil {
+				trackEvent("wpcli_cancel_command", props)
 				fmt.Fprintln(out, "Command cancelled by user")
 				return nil
 			}
@@ -266,8 +272,10 @@ func runWPShell(cmd *cobra.Command, ae *appctx.AppEnv, info *wpEnvInfo) error {
 	}
 	err := loop.Serve(bufio.NewReader(reader), out)
 	interruptMu.Lock()
-	defer interruptMu.Unlock()
-	if keyboardExit {
+	exiting := keyboardExit
+	interruptMu.Unlock()
+	if exiting {
+		trackEvent("wpcli_cancel_command", props)
 		fmt.Fprintln(out, "Command cancelled by user")
 		return nil
 	}
@@ -294,12 +302,6 @@ func dispatchWP(cmd *cobra.Command, ae *appctx.AppEnv, info *wpEnvInfo, args []s
 	// once regardless.
 	cmdStr := strings.Join(wpshell.RequoteArgs(args), " ")
 
-	method := "shell"
-	if isSubShell {
-		method = "subshell"
-	}
-	trackEvent("wpcli_command_execute", map[string]any{"method": method})
-
 	// Call TriggerWPCLICommand under WithAllowGQLErrors so GraphQL errors
 	// come back to us instead of calling os.Exit via the middleware.
 	triggerInput := &gql.AppEnvironmentTriggerWPCLICommandInput{
@@ -311,6 +313,12 @@ func dispatchWP(cmd *cobra.Command, ae *appctx.AppEnv, info *wpEnvInfo, args []s
 	triggerCtx := gql.WithAllowGQLErrors(cmd.Context())
 	resp, err := gql.TriggerWPCLICommand(triggerCtx, cfg.GQLClient, triggerInput)
 	if err != nil {
+		var list gqlerror.List
+		if errors.As(err, &list) {
+			trackWPSSH(ae, args, "", "api_error")
+		} else {
+			trackWPSSH(ae, args, "", "trigger_failed")
+		}
 		// Surface GraphQL error in the same format other commands use for
 		// allowed-error contexts: print "Error: <msg>" in red and return an
 		// error so the caller sees a non-zero exit (sync.go:80 pattern).
@@ -318,17 +326,11 @@ func dispatchWP(cmd *cobra.Command, ae *appctx.AppEnv, info *wpEnvInfo, args []s
 	}
 
 	payload := resp.GetTriggerWPCLICommandOnAppEnvironment()
-	if payload == nil {
-		err := errors.New("WP-CLI SSH Authentication failed")
-		return printWPError(out, err)
+	if payload == nil || payload.GetSshAuthentication() == nil {
+		trackWPSSH(ae, args, "", "no_ssh_auth_data")
+		return printWPError(out, errors.New("WP-CLI SSH Authentication failed"))
 	}
-
 	sshAuth := payload.GetSshAuthentication()
-	if sshAuth == nil {
-		// wp-ssh.ts:114
-		err := errors.New("WP-CLI SSH Authentication failed")
-		return printWPError(out, err)
-	}
 
 	// Extract GUID and InputToken from the payload.
 	var guid string
@@ -420,35 +422,28 @@ func dispatchWP(cmd *cobra.Command, ae *appctx.AppEnv, info *wpEnvInfo, args []s
 
 	var ec *wpssh.ExitCodeError
 	if errors.As(runErr, &ec) {
-		trackEvent("wpcli_command_end", map[string]any{"method": method})
+		trackWPSSH(ae, args, guid, "non_zero_exit_code")
 		exit.WithCode(ec.Code, nil)
 		return nil // unreachable — exit.WithCode calls os.Exit
 	}
 	if runErr != nil {
+		trackWPSSH(ae, args, "", "ssh_command_failed")
 		return runErr
 	}
 
-	trackEvent("wpcli_command_end", map[string]any{"method": method})
+	trackWPSSH(ae, args, guid, "")
 	return nil
 }
 
 // dispatchWPWebsocket handles the "websocket" wpcliStrategy by connecting to
 // the environment over socket.io (internal/wpstream, WP2).
 func dispatchWPWebsocket(cmd *cobra.Command, ae *appctx.AppEnv, _ *wpEnvInfo, args []string, isSubShell bool) error {
-	return runWPWebsocketCommand(cmd, ae, strings.Join(wpshell.RequoteArgs(args), " "), isSubShell, cmd.InOrStdin())
+	return runWPWebsocketCommand(cmd, ae, strings.Join(wpshell.RequoteArgs(args), " "), isSubShell, cmd.InOrStdin(), wpEventProps(ae, args))
 }
 
-func runWPWebsocketCommand(cmd *cobra.Command, ae *appctx.AppEnv, cmdStr string, isSubShell bool, stdin io.Reader) error {
+func runWPWebsocketCommand(cmd *cobra.Command, ae *appctx.AppEnv, cmdStr string, isSubShell bool, stdin io.Reader, props map[string]any) error {
 	cfg := GetConfig()
 	out := cmd.OutOrStdout()
-
-	method := "shell"
-	if isSubShell {
-		method = "subshell"
-	}
-	if !isSubShell {
-		trackEvent("wpcli_command_execute", map[string]any{"method": method})
-	}
 
 	// Call TriggerWPCLICommand under WithAllowGQLErrors so GraphQL errors come
 	// back to us rather than triggering an os.Exit in the middleware.
@@ -500,6 +495,8 @@ func runWPWebsocketCommand(cmd *cobra.Command, ae *appctx.AppEnv, cmdStr string,
 	}
 
 	res, runErr := wpstream.Run(cmd.Context(), wpstream.Options{
+		OnReconnect: func() { trackEvent("wpcli_command_reconnect", props) },
+
 		APIHost:    cfg.APIHost,
 		Token:      cfg.Token,
 		GUID:       guid,
@@ -514,7 +511,7 @@ func runWPWebsocketCommand(cmd *cobra.Command, ae *appctx.AppEnv, cmdStr string,
 	if runErr != nil {
 		return runErr
 	}
-	trackEvent("wpcli_command_end", map[string]any{"method": method})
+	trackEvent("wpcli_command_end", props)
 	if isSubShell {
 		if res.ExitCode != 0 {
 			return fmt.Errorf("WP-CLI command failed with exit code %d", res.ExitCode)

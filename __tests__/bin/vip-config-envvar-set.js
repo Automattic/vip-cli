@@ -32,6 +32,7 @@ jest.mock( '../../src/lib/cli/command', () => {
 
 jest.mock( '../../src/lib/cli/format', () => ( {
 	formatData: jest.fn(),
+	formatEnvironment: jest.fn( value => value ),
 } ) );
 
 jest.mock( '../../src/lib/envvar/api', () => ( {
@@ -118,6 +119,25 @@ describe( 'setEnvVarCommand', () => {
 		mockPromptForReloadManifest.mockImplementation( () => Promise.resolve( true ) );
 		mockSetEnvVar.mockImplementation( () => Promise.resolve() );
 		mockShowDeployWarning.mockImplementation( () => {} );
+	} );
+
+	it( 'records a declined production prompt before exiting without an execute event', async () => {
+		setFixtures( 'TEST_VARIABLE' );
+		opts.env.type = 'production';
+		mockConfirm.mockResolvedValueOnce( false );
+		await expect( setEnvVarCommand( args, opts ) ).rejects.toEqual( 'EXIT' );
+		expect( mockTrackEvent.mock.calls ).toEqual( [ [ 'wpcli_confirm_cancel', eventPayload ] ] );
+	} );
+
+	it( 'omits accidentally pasted values from Tracks when rejecting a name', async () => {
+		setFixtures( 'TEST_VARIABLE=private-value' );
+		mockValidateNameWithMessage.mockReturnValueOnce( false );
+		await expect( setEnvVarCommand( args, opts ) ).rejects.toEqual( 'EXIT' );
+		expect( mockTrackEvent.mock.calls ).toHaveLength( 2 );
+		for ( const [ , props ] of mockTrackEvent.mock.calls ) {
+			expect( props.command ).toBe( 'vip config envvar set TEST_VARIABLE' );
+			expect( props.variable_name ).toBe( 'TEST_VARIABLE' );
+		}
 	} );
 
 	it( 'validates the name, prompts for confirmation, sets the variable, and prints success', async () => {

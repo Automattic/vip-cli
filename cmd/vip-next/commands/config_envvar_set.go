@@ -31,7 +31,7 @@ func ConfigEnvvarSetCmd() *cobra.Command {
 		Use:   "set <VARIABLE_NAME>",
 		Short: "Set the value of an environment variable",
 		Long:  "Add or update an environment variable. The value can be passed via --from-file=<path> or entered at a masked prompt.",
-		Args:  cobra.ExactArgs(1),
+		Args:  appctx.PositionalArgs(1, 1),
 	}
 	addAppEnvFlags(cmd)
 	cmd.Flags().StringP("from-file", "f", "", "Read the value from a file (Node parity: data.trim() strips surrounding whitespace).")
@@ -58,7 +58,7 @@ func runEnvvarSet(cmd *cobra.Command, args []string) error {
 	// any validation or block check.
 	name := strings.ToUpper(strings.TrimSpace(args[0]))
 
-	trackEvent("envvar_set_command_execute", map[string]any{"variable_name": name})
+	props := envvarTrackingInfo(cmd, ae, "set", name)
 
 	// Production prod-gate (inline because the message interpolates name + app).
 	skipConfirm, _ := cmd.Flags().GetBool("skip-confirmation")
@@ -66,7 +66,7 @@ func runEnvvarSet(cmd *cobra.Command, args []string) error {
 		msg := fmt.Sprintf("Are you sure you want to set the environment variable %s on %s for site %s?", name, formatEnvironment(ae.Env.Type), ae.App.Name)
 		ok, err := appctx.Confirm(cmd, msg, false)
 		if errors.Is(err, appctx.ErrNonInteractive) || (err == nil && !ok) {
-			trackEvent("envvar_set_command_cancelled", nil)
+			trackEvent("wpcli_confirm_cancel", props)
 			fmt.Fprintln(cmd.OutOrStdout(), "Command cancelled")
 			return nil
 		}
@@ -76,10 +76,11 @@ func runEnvvarSet(cmd *cobra.Command, args []string) error {
 	}
 
 	// Validate name (Node parity: validateName, then NEW_RELIC block).
+	trackEvent("envvar_set_command_execute", props)
 	debuglog.Printf(cmd.Context(), "@automattic/vip:bin:config:envvar", "Request: Set environment variable %q for app_id=%d env_id=%d", name, ae.App.ID, ae.Env.ID)
 	if err := envvar.ValidateName(name); err != nil {
 		fmt.Fprintln(cmd.OutOrStdout(), color.RedString(err.Error()))
-		trackEvent("envvar_set_command_error", map[string]any{"error": "invalid_name"})
+		trackEvent("envvar_set_invalid_name", props)
 		return exit.Handled(err)
 	}
 
@@ -87,7 +88,7 @@ func runEnvvarSet(cmd *cobra.Command, args []string) error {
 	if name == envvar.NewRelicKey {
 		const blockMsg = "Setting the New Relic key is not permitted. If you want to set your own New Relic key, please contact WordPress VIP support."
 		fmt.Fprintln(cmd.OutOrStdout(), color.RedString(blockMsg))
-		trackEvent("envvar_set_command_error", map[string]any{"error": "new_relic_blocked"})
+		trackEvent("envvar_set_newrelic_key", props)
 		return exit.Handled(errors.New(blockMsg))
 	}
 
@@ -97,17 +98,16 @@ func runEnvvarSet(cmd *cobra.Command, args []string) error {
 	if fromFile != "" {
 		v, err := envvar.ReadFromFile(fromFile)
 		if err != nil {
-			trackEvent("envvar_set_command_error", map[string]any{"error": "read_file"})
 			return err
 		}
 		value = v
 	} else {
 		v, err := appctx.Secret(cmd, fmt.Sprintf("Enter the value for %s:", name))
 		if errors.Is(err, appctx.ErrNonInteractive) {
-			trackEvent("envvar_set_command_error", map[string]any{"error": "non_interactive_no_file"})
 			return fmt.Errorf("--from-file=<path> is required in non-interactive contexts")
 		}
 		if err != nil {
+			trackEvent("envvar_set_user_cancelled_input", props)
 			return err
 		}
 		value = v
@@ -126,7 +126,7 @@ func runEnvvarSet(cmd *cobra.Command, args []string) error {
 			// "Command cancelled". Both match Node — different code paths,
 			// different wording per src/lib/envvar/input.ts::cancel().
 			fmt.Fprintln(cmd.OutOrStdout(), color.YellowString("Command cancelled by user."))
-			trackEvent("envvar_set_user_cancelled_confirmation", nil)
+			trackEvent("envvar_set_user_cancelled_confirmation", props)
 			return nil
 		}
 		if err != nil {
@@ -140,11 +140,11 @@ func runEnvvarSet(cmd *cobra.Command, args []string) error {
 	reloadManifest, _ := envvar.PromptForReloadManifest(cmd, ae.App.TypeId, skipConfirm)
 
 	if err := envvar.Set(cmd.Context(), cfg.GQLClient, ae.App.ID, ae.Env.ID, name, value, reloadManifest); err != nil {
-		trackEvent("envvar_set_command_error", map[string]any{"error": err.Error()})
+		trackConfigError("envvar_set_mutation_error", props, err.Error())
 		return err
 	}
 
-	trackEvent("envvar_set_command_success", map[string]any{"variable_name": name})
+	trackEvent("envvar_set_command_success", props)
 	fmt.Fprintln(cmd.OutOrStdout(),
 		color.GreenString(fmt.Sprintf(`Successfully set environment variable "%s"`, name)))
 

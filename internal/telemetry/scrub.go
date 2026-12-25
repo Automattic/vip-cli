@@ -19,14 +19,8 @@ var userPathRE = regexp.MustCompile(`(?i)(/Users/|/home/|[A-Z]:\\Users\\)([^/\\:
 // ScrubErrorText removes personally identifying and credential material from
 // the text of an error before it is attached to a telemetry event.
 //
-// This exists because cmd/vip-next/main.go registers a cli_error hook that
-// posts err.Error() to public-api.wordpress.com. That hook is Go-only — the
-// Node CLI has no equivalent and never sends error text anywhere — so every
-// byte it carries is surface the rewrite added. vip-next errors routinely
-// interpolate absolute paths (import sql, import media, dev-env, and every
-// wrapped os.Open failure), and an absolute path carries the account name,
-// which is often the user's real name, and the directory tree, which is often a
-// client's name.
+// File and transport errors can interpolate local paths or signed URLs.
+// Scrub these before handing a command error to the analytics client.
 //
 // Removed, in order:
 //
@@ -40,8 +34,7 @@ var userPathRE = regexp.MustCompile(`(?i)(/Users/|/home/|[A-Z]:\\Users\\)([^/\\:
 //     response rather than from this process.
 //
 // Kept: everything else. A scrubbed message still names the operation, the
-// filename, the host and the failure, which is the whole justification for
-// scrubbing rather than dropping the hook.
+// filename, the host and the failure.
 func ScrubErrorText(s string) string {
 	s = redact.Text(s)
 	for _, r := range scrubRoots() {

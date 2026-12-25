@@ -158,7 +158,7 @@ func formatRecLine(msg string) string {
 // (sql.ts:409,494): collect error lines + the bold-red footer into a
 // single string the import command surfaces via the thrown-error path.
 // Returns ("", 0) when the file is clean.
-func buildImportValidationError(res *sqlvalidation.Result) (string, int) {
+func buildImportValidationError(res *sqlvalidation.Result) (string, int, int) {
 	var errLines []string
 	problems := 0
 	for _, check := range res.Checks {
@@ -166,6 +166,7 @@ func buildImportValidationError(res *sqlvalidation.Result) (string, int) {
 		errLines = append(errLines, errs...)
 		problems += p
 	}
+	problemsBeforeDuplicates := problems
 	if dups := findDuplicateTables(res.TableNames); len(dups) > 0 {
 		problems++
 		errLines = append(errLines,
@@ -175,9 +176,9 @@ func buildImportValidationError(res *sqlvalidation.Result) (string, int) {
 		)
 	}
 	if problems == 0 {
-		return "", 0
+		return "", 0, 0
 	}
 	errLines = append(errLines, color.New(color.FgRed, color.Bold).Sprint(
 		"SQL validation failed due to "+strconv.Itoa(problems)+" error(s)"))
-	return strings.Join(errLines, "\n"), problems
+	return strings.Join(errLines, "\n"), problems, problemsBeforeDuplicates
 }

@@ -1084,8 +1084,10 @@ func (v *AppEnvironmentAbortMediaImportInput) GetEnvironmentId() int64 { return 
 type AppEnvironmentCustomDeployInput struct {
 	// The application ID, when required by the caller.
 	Id *int64 `json:"id"`
-	// The environment ID to deploy to.
-	EnvironmentId *int64 `json:"environmentId"`
+	// Deprecated: use `environmentIds`. The environment ID to deploy to.
+	EnvironmentId *int64 `json:"environmentId,omitempty"`
+	// The environment IDs to deploy to. Takes precedence over `environmentId` when provided.
+	EnvironmentIds []int64 `json:"environmentIds,omitempty"`
 	// The deployment artifact filename.
 	Basename *string `json:"basename"`
 	// The checksum of the deployment artifact.
@@ -1099,6 +1101,9 @@ func (v *AppEnvironmentCustomDeployInput) GetId() *int64 { return v.Id }
 
 // GetEnvironmentId returns AppEnvironmentCustomDeployInput.EnvironmentId, and is useful for accessing the field via an interface.
 func (v *AppEnvironmentCustomDeployInput) GetEnvironmentId() *int64 { return v.EnvironmentId }
+
+// GetEnvironmentIds returns AppEnvironmentCustomDeployInput.EnvironmentIds, and is useful for accessing the field via an interface.
+func (v *AppEnvironmentCustomDeployInput) GetEnvironmentIds() []int64 { return v.EnvironmentIds }
 
 // GetBasename returns AppEnvironmentCustomDeployInput.Basename, and is useful for accessing the field via an interface.
 func (v *AppEnvironmentCustomDeployInput) GetBasename() *string { return v.Basename }
@@ -3117,6 +3122,47 @@ func (v *EnvironmentVariableInput) GetReloadManifest() *bool { return v.ReloadMa
 // GetValue returns EnvironmentVariableInput.Value, and is useful for accessing the field via an interface.
 func (v *EnvironmentVariableInput) GetValue() string { return v.Value }
 
+// GenerateCustomDeployAccessGenerateCustomDeployAccessGenerateCustomDeployAccessPayload includes the requested fields of the GraphQL type GenerateCustomDeployAccessPayload.
+// The GraphQL type's documentation follows.
+//
+// The result of generating a custom deploy access token.
+type GenerateCustomDeployAccessGenerateCustomDeployAccessGenerateCustomDeployAccessPayload struct {
+	// The generated custom deploy access token.
+	Token *string `json:"token"`
+	// When the token expires.
+	ExpiresAt *string `json:"expiresAt"`
+}
+
+// GetToken returns GenerateCustomDeployAccessGenerateCustomDeployAccessGenerateCustomDeployAccessPayload.Token, and is useful for accessing the field via an interface.
+func (v *GenerateCustomDeployAccessGenerateCustomDeployAccessGenerateCustomDeployAccessPayload) GetToken() *string {
+	return v.Token
+}
+
+// GetExpiresAt returns GenerateCustomDeployAccessGenerateCustomDeployAccessGenerateCustomDeployAccessPayload.ExpiresAt, and is useful for accessing the field via an interface.
+func (v *GenerateCustomDeployAccessGenerateCustomDeployAccessGenerateCustomDeployAccessPayload) GetExpiresAt() *string {
+	return v.ExpiresAt
+}
+
+// Input for generating a custom deploy access token.
+type GenerateCustomDeployAccessInput struct {
+	// The environment IDs the token should allow access to.
+	EnvironmentIds []int64 `json:"environmentIds"`
+}
+
+// GetEnvironmentIds returns GenerateCustomDeployAccessInput.EnvironmentIds, and is useful for accessing the field via an interface.
+func (v *GenerateCustomDeployAccessInput) GetEnvironmentIds() []int64 { return v.EnvironmentIds }
+
+// GenerateCustomDeployAccessResponse is returned by GenerateCustomDeployAccess on success.
+type GenerateCustomDeployAccessResponse struct {
+	// Generate a custom deploy access token.
+	GenerateCustomDeployAccess *GenerateCustomDeployAccessGenerateCustomDeployAccessGenerateCustomDeployAccessPayload `json:"generateCustomDeployAccess"`
+}
+
+// GetGenerateCustomDeployAccess returns GenerateCustomDeployAccessResponse.GenerateCustomDeployAccess, and is useful for accessing the field via an interface.
+func (v *GenerateCustomDeployAccessResponse) GetGenerateCustomDeployAccess() *GenerateCustomDeployAccessGenerateCustomDeployAccessGenerateCustomDeployAccessPayload {
+	return v.GenerateCustomDeployAccess
+}
+
 // GenerateDBBackupCopyUrlGenerateDBBackupCopyUrlAppEnvironmentGenerateDBBackupCopyUrlPayload includes the requested fields of the GraphQL type AppEnvironmentGenerateDBBackupCopyUrlPayload.
 // The GraphQL type's documentation follows.
 //
@@ -4279,6 +4325,27 @@ type ImportSQLProgressResponse struct {
 // GetApp returns ImportSQLProgressResponse.App, and is useful for accessing the field via an interface.
 func (v *ImportSQLProgressResponse) GetApp() *ImportSQLProgressApp { return v.App }
 
+// IsVIPMe includes the requested fields of the GraphQL type Me.
+// The GraphQL type's documentation follows.
+//
+// The currently authenticated user.
+type IsVIPMe struct {
+	// Whether the current user currently has VIP access.
+	IsVIP *bool `json:"isVIP"`
+}
+
+// GetIsVIP returns IsVIPMe.IsVIP, and is useful for accessing the field via an interface.
+func (v *IsVIPMe) GetIsVIP() *bool { return v.IsVIP }
+
+// IsVIPResponse is returned by IsVIP on success.
+type IsVIPResponse struct {
+	// Retrieve the currently authenticated user.
+	Me *IsVIPMe `json:"me"`
+}
+
+// GetMe returns IsVIPResponse.Me, and is useful for accessing the field via an interface.
+func (v *IsVIPResponse) GetMe() *IsVIPMe { return v.Me }
+
 // Input for starting a live backup copy.
 type LiveBackupCopyConfigInput struct {
 	// The live backup copy configuration payload.
@@ -4687,6 +4754,8 @@ type ResolveAppByIDApp struct {
 	Type *string `json:"type"`
 	// The internal numeric identifier for the application type.
 	TypeId *int64 `json:"typeId"`
+	// The organization that owns the application.
+	Organization *ResolveAppByIDAppOrganization `json:"organization"`
 	// The environments that belong to this application. Use this for environment discovery by ID, name, or type before selecting nested operational fields.
 	Environments []*ResolveAppByIDAppEnvironmentsAppEnvironment `json:"environments"`
 }
@@ -4702,6 +4771,9 @@ func (v *ResolveAppByIDApp) GetType() *string { return v.Type }
 
 // GetTypeId returns ResolveAppByIDApp.TypeId, and is useful for accessing the field via an interface.
 func (v *ResolveAppByIDApp) GetTypeId() *int64 { return v.TypeId }
+
+// GetOrganization returns ResolveAppByIDApp.Organization, and is useful for accessing the field via an interface.
+func (v *ResolveAppByIDApp) GetOrganization() *ResolveAppByIDAppOrganization { return v.Organization }
 
 // GetEnvironments returns ResolveAppByIDApp.Environments, and is useful for accessing the field via an interface.
 func (v *ResolveAppByIDApp) GetEnvironments() []*ResolveAppByIDAppEnvironmentsAppEnvironment {
@@ -4759,6 +4831,23 @@ func (v *ResolveAppByIDAppEnvironmentsAppEnvironment) GetIsK8sResident() *bool {
 	return v.IsK8sResident
 }
 
+// ResolveAppByIDAppOrganization includes the requested fields of the GraphQL type Organization.
+// The GraphQL type's documentation follows.
+//
+// An organization that owns applications and users in WordPress VIP. This is the primary entry point for organization-scoped app, user, and event traversal.
+type ResolveAppByIDAppOrganization struct {
+	// The unique identifier for the organization.
+	Id *int64 `json:"id"`
+	// The Salesforce account identifier for the organization.
+	SalesforceId *string `json:"salesforceId"`
+}
+
+// GetId returns ResolveAppByIDAppOrganization.Id, and is useful for accessing the field via an interface.
+func (v *ResolveAppByIDAppOrganization) GetId() *int64 { return v.Id }
+
+// GetSalesforceId returns ResolveAppByIDAppOrganization.SalesforceId, and is useful for accessing the field via an interface.
+func (v *ResolveAppByIDAppOrganization) GetSalesforceId() *string { return v.SalesforceId }
+
 // ResolveAppByIDResponse is returned by ResolveAppByID on success.
 type ResolveAppByIDResponse struct {
 	// Retrieve a single application.
@@ -4795,6 +4884,8 @@ type ResolveAppByNameAppsAppListEdgesApp struct {
 	Type *string `json:"type"`
 	// The internal numeric identifier for the application type.
 	TypeId *int64 `json:"typeId"`
+	// The organization that owns the application.
+	Organization *ResolveAppByNameAppsAppListEdgesAppOrganization `json:"organization"`
 	// The environments that belong to this application. Use this for environment discovery by ID, name, or type before selecting nested operational fields.
 	Environments []*ResolveAppByNameAppsAppListEdgesAppEnvironmentsAppEnvironment `json:"environments"`
 }
@@ -4810,6 +4901,11 @@ func (v *ResolveAppByNameAppsAppListEdgesApp) GetType() *string { return v.Type 
 
 // GetTypeId returns ResolveAppByNameAppsAppListEdgesApp.TypeId, and is useful for accessing the field via an interface.
 func (v *ResolveAppByNameAppsAppListEdgesApp) GetTypeId() *int64 { return v.TypeId }
+
+// GetOrganization returns ResolveAppByNameAppsAppListEdgesApp.Organization, and is useful for accessing the field via an interface.
+func (v *ResolveAppByNameAppsAppListEdgesApp) GetOrganization() *ResolveAppByNameAppsAppListEdgesAppOrganization {
+	return v.Organization
+}
 
 // GetEnvironments returns ResolveAppByNameAppsAppListEdgesApp.Environments, and is useful for accessing the field via an interface.
 func (v *ResolveAppByNameAppsAppListEdgesApp) GetEnvironments() []*ResolveAppByNameAppsAppListEdgesAppEnvironmentsAppEnvironment {
@@ -4875,6 +4971,25 @@ func (v *ResolveAppByNameAppsAppListEdgesAppEnvironmentsAppEnvironment) GetIsMul
 // GetIsK8sResident returns ResolveAppByNameAppsAppListEdgesAppEnvironmentsAppEnvironment.IsK8sResident, and is useful for accessing the field via an interface.
 func (v *ResolveAppByNameAppsAppListEdgesAppEnvironmentsAppEnvironment) GetIsK8sResident() *bool {
 	return v.IsK8sResident
+}
+
+// ResolveAppByNameAppsAppListEdgesAppOrganization includes the requested fields of the GraphQL type Organization.
+// The GraphQL type's documentation follows.
+//
+// An organization that owns applications and users in WordPress VIP. This is the primary entry point for organization-scoped app, user, and event traversal.
+type ResolveAppByNameAppsAppListEdgesAppOrganization struct {
+	// The unique identifier for the organization.
+	Id *int64 `json:"id"`
+	// The Salesforce account identifier for the organization.
+	SalesforceId *string `json:"salesforceId"`
+}
+
+// GetId returns ResolveAppByNameAppsAppListEdgesAppOrganization.Id, and is useful for accessing the field via an interface.
+func (v *ResolveAppByNameAppsAppListEdgesAppOrganization) GetId() *int64 { return v.Id }
+
+// GetSalesforceId returns ResolveAppByNameAppsAppListEdgesAppOrganization.SalesforceId, and is useful for accessing the field via an interface.
+func (v *ResolveAppByNameAppsAppListEdgesAppOrganization) GetSalesforceId() *string {
+	return v.SalesforceId
 }
 
 // ResolveAppByNameResponse is returned by ResolveAppByName on success.
@@ -7647,6 +7762,16 @@ type __EnablePhpMyAdminInput struct {
 // GetInput returns __EnablePhpMyAdminInput.Input, and is useful for accessing the field via an interface.
 func (v *__EnablePhpMyAdminInput) GetInput() *EnablePhpMyAdminInput { return v.Input }
 
+// __GenerateCustomDeployAccessInput is used internally by genqlient
+type __GenerateCustomDeployAccessInput struct {
+	Input *GenerateCustomDeployAccessInput `json:"input,omitempty"`
+}
+
+// GetInput returns __GenerateCustomDeployAccessInput.Input, and is useful for accessing the field via an interface.
+func (v *__GenerateCustomDeployAccessInput) GetInput() *GenerateCustomDeployAccessInput {
+	return v.Input
+}
+
 // __GenerateDBBackupCopyUrlInput is used internally by genqlient
 type __GenerateDBBackupCopyUrlInput struct {
 	Input *AppEnvironmentGenerateDBBackupCopyUrlInput `json:"input,omitempty"`
@@ -8927,6 +9052,41 @@ func EnablePhpMyAdmin(
 	return data_, err_
 }
 
+// The mutation executed by GenerateCustomDeployAccess.
+const GenerateCustomDeployAccess_Operation = `
+mutation GenerateCustomDeployAccess ($input: GenerateCustomDeployAccessInput) {
+	generateCustomDeployAccess(input: $input) {
+		token
+		expiresAt
+	}
+}
+`
+
+func GenerateCustomDeployAccess(
+	ctx_ context.Context,
+	client_ graphql.Client,
+	input *GenerateCustomDeployAccessInput,
+) (data_ *GenerateCustomDeployAccessResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "GenerateCustomDeployAccess",
+		Query:  GenerateCustomDeployAccess_Operation,
+		Variables: &__GenerateCustomDeployAccessInput{
+			Input: input,
+		},
+	}
+
+	data_ = &GenerateCustomDeployAccessResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
+}
+
 // The mutation executed by GenerateDBBackupCopyUrl.
 const GenerateDBBackupCopyUrl_Operation = `
 mutation GenerateDBBackupCopyUrl ($input: AppEnvironmentGenerateDBBackupCopyUrlInput) {
@@ -9361,6 +9521,36 @@ func ImportSQLProgress(
 	return data_, err_
 }
 
+// The query executed by IsVIP.
+const IsVIP_Operation = `
+query IsVIP {
+	me {
+		isVIP
+	}
+}
+`
+
+func IsVIP(
+	ctx_ context.Context,
+	client_ graphql.Client,
+) (data_ *IsVIPResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "IsVIP",
+		Query:  IsVIP_Operation,
+	}
+
+	data_ = &IsVIPResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
+}
+
 // The query executed by Me.
 const Me_Operation = `
 query Me {
@@ -9567,6 +9757,10 @@ query ResolveAppByID ($id: Int!) {
 		name
 		type
 		typeId
+		organization {
+			id
+			salesforceId
+		}
 		environments {
 			id
 			appId
@@ -9615,6 +9809,10 @@ query ResolveAppByName ($name: String!) {
 			name
 			type
 			typeId
+			organization {
+				id
+				salesforceId
+			}
 			environments {
 				id
 				appId
@@ -9889,6 +10087,10 @@ mutation StartCustomDeploy ($input: AppEnvironmentCustomDeployInput) {
 }
 `
 
+// The CLI sends environmentIds (a one-item list for a single environment), like
+// the Node CLI. Omit the deprecated environmentId rather than sending null. The
+// $input variable is on its own line so the for-directives attach to the
+// operation, not $input.
 func StartCustomDeploy(
 	ctx_ context.Context,
 	client_ graphql.Client,

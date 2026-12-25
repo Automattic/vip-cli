@@ -9,6 +9,7 @@ import command, {
 	uncaughtError,
 } from '../../../src/lib/cli/command';
 import * as exit from '../../../src/lib/cli/exit';
+import { trackEvent } from '../../../src/lib/tracker';
 import UserError from '../../../src/lib/user-error';
 
 jest.mock( 'node:child_process', () => ( {
@@ -234,6 +235,9 @@ describe( 'utils/cli/command', () => {
 			expect( console.error ).toHaveBeenCalledWith(
 				expect.stringContaining( 'The option "xxx" is unknown.' )
 			);
+			expect( trackEvent ).toHaveBeenCalledWith( 'command_validation_error', {
+				error: 'Invalid option',
+			} );
 		} );
 
 		it( 'throws on unknown short options', async () => {
@@ -461,6 +465,16 @@ describe( 'utils/cli/command', () => {
 
 			expect( () => uncaughtError( err ) ).not.toThrow();
 			expect( withErrorSpy ).not.toHaveBeenCalled();
+		} );
+
+		it( 'treats a closed readline (Ctrl+C at a prompt on Node 24) as a cancellation', () => {
+			const err = Object.assign( new Error( 'readline was closed' ), {
+				code: 'ERR_USE_AFTER_CLOSE',
+			} );
+
+			expect( () => uncaughtError( err ) ).toThrow( 'exit.withError called' );
+			expect( withErrorSpy ).toHaveBeenCalledWith( 'Command cancelled by user.' );
+			expect( console.log ).not.toHaveBeenCalled();
 		} );
 
 		it( 'exits with a UserError without asking the user to contact support', () => {

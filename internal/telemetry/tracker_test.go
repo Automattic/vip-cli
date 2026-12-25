@@ -54,8 +54,8 @@ func TestAliasUserEmitsAliasEvent(t *testing.T) {
 	if len(c.events) != 1 || c.events[0] != "_alias_user" {
 		t.Errorf("expected _alias_user event, got %v", c.events)
 	}
-	if c.props[0]["_ui"] != int64(99) {
-		t.Errorf("_ui = %v, want 99", c.props[0]["_ui"])
+	if c.props[0]["ui"] != int64(99) {
+		t.Errorf("ui = %v, want 99", c.props[0]["ui"])
 	}
 	if c.props[0]["anonid"] != "anon-id" {
 		t.Errorf("anonid = %v, want anon-id", c.props[0]["anonid"])

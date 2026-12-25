@@ -2,7 +2,11 @@ import { jwtDecode } from 'jwt-decode';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { API_HOST, PRODUCTION_API_HOST } from './api/constants';
-import { getKeychain } from './keychain';
+import { getKeychain, KeychainProbeError } from './keychain';
+import { Insecure } from './keychain/insecure';
+import UserError from './user-error';
+
+import type { Keychain } from './keychain/keychain';
 
 interface Payload {
 	id?: unknown;
@@ -27,6 +31,67 @@ export interface ResolvedToken {
 }
 
 export class EnvTokenError extends Error {}
+
+type KeychainOperation = 'read' | 'save' | 'remove' | 'revoke';
+
+function describeKeychainFailure(
+	operation: KeychainOperation
+): [ failure: string, advice: string ] {
+	const useEnvironmentToken = `To authenticate without the keychain, set ${ ENV_TOKEN_NAME } to a Personal Access Token from ${ TOKEN_URL }.`;
+	// VIP_CLI_TOKEN does not log anyone out, so a failed logout must not suggest it.
+	const removeByHand = `Retry from a session with keychain access, or delete the "${ Token.getServiceName() }" entry from your system keychain`;
+
+	switch ( operation ) {
+		case 'read':
+			return [ 'read VIP-CLI credentials from the system keychain', useEnvironmentToken ];
+		case 'save':
+			return [ 'save VIP-CLI credentials to the system keychain', useEnvironmentToken ];
+		case 'remove':
+			return [ 'remove VIP-CLI credentials from the system keychain', `${ removeByHand }.` ];
+		case 'revoke':
+			return [
+				'read VIP-CLI credentials from the system keychain to revoke them',
+				`The stored token was kept. ${ removeByHand }, which leaves the token valid.`,
+			];
+	}
+}
+
+/**
+ * The OS keychain refused an operation on the stored credential. The message
+ * does not guess why: on macOS keytar reports a locked keychain, an access
+ * prompt that was denied or cannot be shown, and everything else with the same
+ * "An unknown error occurred.".
+ */
+export class KeychainError extends UserError {
+	constructor( operation: KeychainOperation, cause: unknown ) {
+		const [ failure, advice ] = describeKeychainFailure( operation );
+		const reason = ( cause instanceof Error ? cause.message : String( cause ) )
+			.trim()
+			.replace( /\.$/, '' );
+		const reasonSuffix = reason ? `: ${ reason }` : '';
+		super( `Unable to ${ failure }${ reasonSuffix }. ${ advice }`, { cause } );
+		this.name = 'KeychainError';
+	}
+}
+
+async function withKeychain< T >(
+	operation: KeychainOperation,
+	action: ( keychain: Keychain ) => Promise< T >
+): Promise< T > {
+	const keychain = await getKeychain().catch( err => {
+		if ( err instanceof KeychainProbeError ) {
+			throw new KeychainError( 'read', err.cause );
+		}
+		throw err;
+	} );
+	try {
+		return await action( keychain );
+	} catch ( err ) {
+		// Without a system keychain the credentials are in a file, whose errors
+		// name the real problem.
+		throw keychain instanceof Insecure ? err : new KeychainError( operation, err );
+	}
+}
 
 const environmentUUIDs = new Map< string, string >();
 export default class Token {
@@ -135,8 +200,7 @@ export default class Token {
 
 	public static async set( token: string ): Promise< boolean > {
 		const service = Token.getServiceName();
-		const keychain = await getKeychain();
-		return keychain.setPassword( service, token );
+		return withKeychain( 'save', keychain => keychain.setPassword( service, token ) );
 	}
 
 	public static isEnvironmentSet(): boolean {
@@ -163,8 +227,7 @@ export default class Token {
 		}
 
 		const service = Token.getServiceName();
-		const keychain = await getKeychain();
-		const raw = await keychain.getPassword( service );
+		const raw = await withKeychain( 'read', keychain => keychain.getPassword( service ) );
 		return { token: new Token( raw ?? '' ), source: 'stored' };
 	}
 
@@ -174,8 +237,7 @@ export default class Token {
 
 	public static async purge(): Promise< boolean > {
 		const service = Token.getServiceName();
-		const keychain = await getKeychain();
-		return keychain.deletePassword( service );
+		return withKeychain( 'remove', keychain => keychain.deletePassword( service ) );
 	}
 
 	public static getServiceName( modifier: string = '' ): string {

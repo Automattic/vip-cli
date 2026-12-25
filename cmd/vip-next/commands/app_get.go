@@ -57,6 +57,7 @@ func RunAppGet(cmd *cobra.Command, args []string) error {
 	cfg := GetConfig()
 	if cfg.Tracker != nil {
 		cfg.Tracker.TrackEvent("app_command_success", nil)
+		cfg.Tracker.TrackEvent("command_output", map[string]any{"format": f})
 	}
 	return output.Render(cmd.OutOrStdout(), output.Format(f), data)
 }
@@ -72,9 +73,7 @@ func runAppGet(cmd *cobra.Command, args []string) (any, error) {
 		resp, qerr := gql.AppGetByID(cmd.Context(), cfg.GQLClient, id)
 		if qerr != nil {
 			fmt.Fprintf(cmd.OutOrStdout(), "Unable to locate app %s: %s\n", key, qerr.Error())
-			if cfg.Tracker != nil {
-				cfg.Tracker.TrackEvent("app_command_fetch_error", map[string]any{"error": qerr.Error()})
-			}
+			trackEvent("app_command_fetch_error", map[string]any{"error": "App lookup failed"})
 			return nil, nil
 		}
 		// Node parity: `! res.environments` triggers not-found, but `[]`
@@ -82,10 +81,7 @@ func runAppGet(cmd *cobra.Command, args []string) (any, error) {
 		// renders an empty env table.
 		if resp == nil || resp.App == nil || resp.App.Environments == nil {
 			fmt.Fprintf(cmd.OutOrStdout(), "App %s was not found\n", key)
-			if cfg.Tracker != nil {
-				cfg.Tracker.TrackEvent("app_command_fetch_error",
-					map[string]any{"error": fmt.Sprintf("App %s does not exist", key)})
-			}
+			trackEvent("app_command_fetch_error", map[string]any{"error": "App lookup failed"})
 			return nil, nil
 		}
 		return buildAppGetOutput(resp.App.Environments), nil
@@ -94,17 +90,12 @@ func runAppGet(cmd *cobra.Command, args []string) (any, error) {
 	resp, err := gql.AppGetByName(cmd.Context(), cfg.GQLClient, key)
 	if err != nil {
 		fmt.Fprintf(cmd.OutOrStdout(), "Unable to locate app %s: %s\n", key, err.Error())
-		if cfg.Tracker != nil {
-			cfg.Tracker.TrackEvent("app_command_fetch_error", map[string]any{"error": err.Error()})
-		}
+		trackEvent("app_command_fetch_error", map[string]any{"error": "App lookup failed"})
 		return nil, nil
 	}
 	if resp == nil || resp.Apps == nil || len(resp.Apps.Edges) == 0 || resp.Apps.Edges[0] == nil {
 		fmt.Fprintf(cmd.OutOrStdout(), "App %s was not found\n", key)
-		if cfg.Tracker != nil {
-			cfg.Tracker.TrackEvent("app_command_fetch_error",
-				map[string]any{"error": fmt.Sprintf("App %s does not exist", key)})
-		}
+		trackEvent("app_command_fetch_error", map[string]any{"error": "App lookup failed"})
 		return nil, nil
 	}
 	edge := resp.Apps.Edges[0]
@@ -112,10 +103,7 @@ func runAppGet(cmd *cobra.Command, args []string) (any, error) {
 		// Node parity: same `! res.environments` short-circuit as the byID
 		// path. nil slice == undefined.
 		fmt.Fprintf(cmd.OutOrStdout(), "App %s was not found\n", key)
-		if cfg.Tracker != nil {
-			cfg.Tracker.TrackEvent("app_command_fetch_error",
-				map[string]any{"error": fmt.Sprintf("App %s does not exist", key)})
-		}
+		trackEvent("app_command_fetch_error", map[string]any{"error": "App lookup failed"})
 		return nil, nil
 	}
 	return buildAppGetOutput(edge.Environments), nil

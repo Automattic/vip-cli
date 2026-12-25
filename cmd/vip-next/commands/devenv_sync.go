@@ -17,6 +17,7 @@ import (
 	"github.com/Automattic/vip/internal/devenv/compose"
 	"github.com/Automattic/vip/internal/devenv/instancedata"
 	"github.com/Automattic/vip/internal/gql"
+	"github.com/Automattic/vip/internal/searchreplace"
 	"github.com/Automattic/vip/internal/sqlexport"
 	"github.com/Automattic/vip/internal/tui"
 )
@@ -82,6 +83,10 @@ func runDevEnvSyncSQL(cmd *cobra.Command, _ []string) error {
 	appID := ae.App.ID
 	envID := ae.Env.ID
 
+	var dumpType string
+	stage := func(kind string) { devEnvSyncStage(cmd, kind, dumpType, liveCopy != nil && liveCopy.UseLiveBackupCopy) }
+	stage("export_sql_backup")
+
 	// exportTo runs the M7 platform export to a temporary .gz next to dest, then
 	// gunzips it to dest (the plain SQL file the sync orchestration consumes).
 	// Mirrors Node generateExport + unzipFile (dev-env-sync-sql.ts:184,418).
@@ -94,6 +99,8 @@ func runDevEnvSyncSQL(cmd *cobra.Command, _ []string) error {
 		// Ignore the saved-path return: the export lands in a temp file the
 		// user never sees, and printing "File saved to" here would interleave
 		// with the still-running progress renderer (the duplicated-line bug).
+		exportDeps := buildExportDeps(cmd, appID, envID, out)
+		exportDeps.OnError = stage
 		_, rerr := sqlexport.Run(gql.WithAllowGQLErrors(ctx), pt, sqlexport.Options{
 			OutputFile:     gzPath,
 			LiveCopy:       liveCopy,
@@ -101,29 +108,41 @@ func runDevEnvSyncSQL(cmd *cobra.Command, _ []string) error {
 			AppID:          appID,
 			AppName:        ae.App.Name,
 			EnvUniqueLabel: ae.Env.UniqueLabel,
-		}, buildExportDeps(cmd, appID, envID, out), out)
+		}, exportDeps, out)
 		renderer.stop(cmd, true)
 		if rerr != nil {
 			return rerr
 		}
 
 		fmt.Fprintf(out, "Extracting the exported file %s...\n", gzPath)
+		stage("archive_extraction")
 		if uerr := gunzipFile(gzPath, dest); uerr != nil {
 			return fmt.Errorf("Error extracting the SQL export: %s", uerr.Error())
 		}
+		if details, err := searchreplace.GetSqlDumpDetails(dest); err == nil {
+			dumpType = string(details.Type)
+		}
+		stage("extract_site_urls")
 		fmt.Fprintf(out, "%s Extracted to %s\n", color.GreenString("✓"), dest)
 		return nil
 	}
 
 	baseHost := slug + "." + domain
+	var catalogIssue string
 	deps := devenv.SyncDeps{
 		ExportTo: exportTo,
 		FetchSites: func(ctx context.Context) ([]devenv.SyncSite, string) {
-			return fetchDevEnvSyncSites(ctx, cfg.GQLClient, appID, envID, func(line string) {
+			stage("get_site_urls_from_sds")
+			sites, issue := fetchDevEnvSyncSites(ctx, cfg.GQLClient, appID, envID, func(line string) {
 				fmt.Fprintln(out, line)
 			})
+			catalogIssue = issue
+			return sites, issue
 		},
 		ResolveDraft: func(draft devenv.PlanDraft) ([]string, error) {
+			if catalogIssue == "" {
+				stage("search_replace")
+			}
 			return resolveSyncMappings(cmd, draft, baseHost)
 		},
 		ImportFile: func(ctx context.Context, slug, file string, pairs []string) error {
@@ -132,7 +151,18 @@ func runDevEnvSyncSQL(cmd *cobra.Command, _ []string) error {
 			// gets the post-import steps (cache flush / reindex / vipgo admin
 			// user / data cleanup) — without them a synced env locks the user
 			// out of their own local wp-admin.
+			stage("import_sql_file")
 			return devenv.ImportSQL(ctx, slug, file, devenv.ImportOptions{
+				// Node runs replacement as a separate sync stage. Observe the
+				// embedded pass without emitting standalone replacement events.
+				Track: func(name string, _ map[string]any) {
+					switch name {
+					case "searchreplace_started":
+						stage("search_replace")
+					case "searchreplace_completed":
+						stage("import_sql_file")
+					}
+				},
 				SearchReplace: pairs,
 				InPlace:       true,
 				SkipValidate:  true,

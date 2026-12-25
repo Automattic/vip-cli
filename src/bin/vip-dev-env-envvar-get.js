@@ -47,10 +47,15 @@ async function getEnvVarCommand( args, opt ) {
 				chalk.yellow( `The environment variable "${ name }" does not exist\n` )
 			);
 			process.exitCode = 1;
-		} else {
-			const value = parseEnvValue( envVar[ 1 ] );
-			process.stdout.write( `${ value }\n` );
+			await trackEvent( `${ trackingPrefix }error`, {
+				...trackingInfo,
+				failure: 'Environment variable not found',
+			} );
+			return;
 		}
+
+		const value = parseEnvValue( envVar[ 1 ] );
+		process.stdout.write( `${ value }\n` );
 
 		await trackEvent( `${ trackingPrefix }success`, trackingInfo );
 	} catch ( error ) {

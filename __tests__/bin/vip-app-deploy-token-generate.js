@@ -90,7 +90,7 @@ describe( 'vip-app-deploy-token-generate', () => {
 
 		expect( exit.withError ).toHaveBeenCalledWith( 'Failed to generate deploy token: Forbidden' );
 		expect( tracker ).toHaveBeenNthCalledWith( 1, 'execute' );
-		expect( tracker ).toHaveBeenNthCalledWith( 2, 'error', { error: 'Forbidden' } );
+		expect( tracker ).toHaveBeenNthCalledWith( 2, 'error', { error: 'Token generation failed' } );
 	} );
 
 	it( 'fails when the API returns an empty payload', async () => {

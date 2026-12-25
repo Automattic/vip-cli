@@ -25,7 +25,7 @@ func newDevEnvImportSQLCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:           "sql <file>",
 		Short:         "Import a SQL file into a local environment",
-		Args:          cobra.ExactArgs(1),
+		Args:          appctx.PositionalArgs(1, 1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -37,6 +37,7 @@ func newDevEnvImportSQLCmd() *cobra.Command {
 				return err
 			}
 			return devenvImportSQL(cmd.Context(), slug, args[0], devenv.ImportOptions{
+				Track:         trackEvent,
 				SearchReplace: searchReplace,
 				InPlace:       inPlace,
 				SkipValidate:  skipValidate,
@@ -48,7 +49,11 @@ func newDevEnvImportSQLCmd() *cobra.Command {
 				// VIP_NON_INTERACTIVE. internal/devenv has no command of its
 				// own to give appctx.
 				Confirm: func(message string, defaultYes bool) (bool, error) {
-					return appctx.Confirm(cmd, message, defaultYes)
+					approved, err := appctx.Confirm(cmd, message, defaultYes)
+					if !approved && err == nil {
+						devEnvTrackingCancelled(cmd)
+					}
+					return approved, err
 				},
 			})
 		},
@@ -67,7 +72,7 @@ func newDevEnvImportMediaCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:           "media <directory>",
 		Short:         "Import media files into a local environment",
-		Args:          cobra.ExactArgs(1),
+		Args:          appctx.PositionalArgs(1, 1),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

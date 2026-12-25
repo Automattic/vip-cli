@@ -50,11 +50,7 @@ func TestFetchFailureDetailsHonoursVIPProxy(t *testing.T) {
 //
 // http.Get returns a *url.Error whose Error() embeds the full request URL,
 // signature query string and all. That error is RETURNED, so it reaches
-// exit.WithError and, from there, the Go-only cli_error telemetry hook — which
-// ships the text to public-api.wordpress.com. A live download credential for a
-// customer's media-import error report would have left the machine on every
-// failed fetch. This is the same class of leak the proxy-credential redaction
-// in internal/httpproxy already closed at its own source.
+// exit.WithError and can also reach command telemetry.
 func TestFetchFailureDetailsErrorDoesNotLeakThePresignedURL(t *testing.T) {
 	clearProxyEnvVars(t)
 
@@ -68,8 +64,7 @@ func TestFetchFailureDetailsErrorDoesNotLeakThePresignedURL(t *testing.T) {
 	}
 	for _, secret := range []string{"X-Amz-Signature", "deadbeefcafe0123456789abcdef", "AKIAEXAMPLE"} {
 		if strings.Contains(err.Error(), secret) {
-			t.Errorf("error text carries the presigned credential %q off-box via the cli_error "+
-				"telemetry hook:\n\t%s", secret, err.Error())
+			t.Errorf("error text carries the presigned credential %q in the returned error:\n\t%s", secret, err.Error())
 		}
 	}
 	if !strings.Contains(err.Error(), "errors.json") {

@@ -71,7 +71,8 @@ func runLogs(cmd *cobra.Command, args []string) (any, error) {
 		return nil, errors.New("appctx not set; this is a wiring bug")
 	}
 	cfg := GetConfig()
-	trackEvent("logs_command_execute", map[string]any{"type": logType, "limit": limit, "follow": follow, "format": format})
+	events := newLogEvents("logs", ae, limit, follow, format, logType)
+	events.emit("execute", nil)
 
 	if follow {
 		// Follow mode bypasses WithFormat's terminal Render call (the loop
@@ -79,6 +80,7 @@ func runLogs(cmd *cobra.Command, args []string) (any, error) {
 		// directly from the wrapped handler — output.Render is a no-op on
 		// nil data.
 		err := polling.Loop(cmd.Context(), polling.Opts{
+			BeforeFetch:     events.beforeFetch,
 			InitialLimit:    limit,
 			FollowLimit:     logsLimitMax,
 			DefaultInterval: 30 * time.Second,
@@ -87,8 +89,10 @@ func runLogs(cmd *cobra.Command, args []string) (any, error) {
 		}, func(ctx context.Context, after *string, fetchLimit int) (polling.Page, error) {
 			page, ferr := logsapi.RecentLogs(ctx, cfg.GQLClient, ae.App.ID, ae.Env.ID, logType, fetchLimit, after)
 			if ferr != nil {
+				events.failure("follow_error", ferr, fetchLimit)
 				return polling.Page{}, ferr
 			}
+			events.emit("follow_success", map[string]any{"total": len(page.Nodes), "limit": fetchLimit})
 			rendered := func() error {
 				return renderLogsPage(cmd.OutOrStdout(), output.Format(format), page.Nodes)
 			}
@@ -103,10 +107,10 @@ func runLogs(cmd *cobra.Command, args []string) (any, error) {
 
 	page, err := logsapi.RecentLogs(cmd.Context(), cfg.GQLClient, ae.App.ID, ae.Env.ID, logType, limit, nil)
 	if err != nil {
-		trackEvent("logs_command_error", map[string]any{"error": err.Error()})
+		events.failure("error", err, limit)
 		return nil, err
 	}
-	trackEvent("logs_command_success", map[string]any{"total": len(page.Nodes)})
+	events.emit("success", map[string]any{"total": len(page.Nodes)})
 	if len(page.Nodes) == 0 {
 		fmt.Fprintln(os.Stderr, "No logs found")
 		return nil, nil

@@ -52,18 +52,22 @@ async function deleteEnvVarCommand( args, opt ) {
 			const message = `The environment variable "${ name }" does not exist\n`;
 			process.stderr.write( chalk.yellow( message ) );
 			process.exitCode = 1;
-		} else {
-			const updatedData = envVars.join( '\n' );
-			await updateEnvFile( slug, updatedData );
-
-			process.stdout.write(
-				chalk.green( `The variable "${ name }" has been successfully deleted.\n` )
-			);
-			process.stdout.write(
-				chalk.bgYellow( chalk.bold( 'Important:' ) ) +
-					' Please restart the environment for the changes to take effect.\n'
-			);
+			await trackEvent( `${ trackingPrefix }error`, {
+				...trackingInfo,
+				failure: 'Environment variable not found',
+			} );
+			return;
 		}
+		const updatedData = envVars.join( '\n' );
+		await updateEnvFile( slug, updatedData );
+
+		process.stdout.write(
+			chalk.green( `The variable "${ name }" has been successfully deleted.\n` )
+		);
+		process.stdout.write(
+			chalk.bgYellow( chalk.bold( 'Important:' ) ) +
+				' Please restart the environment for the changes to take effect.\n'
+		);
 
 		await trackEvent( `${ trackingPrefix }success`, trackingInfo );
 	} catch ( error ) {

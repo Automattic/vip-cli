@@ -26,7 +26,16 @@ func TestLoopBoundsServerHints(t *testing.T) {
 				defer cancel()
 				start := time.Now()
 				calls := 0
-				err := Loop(ctx, Opts{}, func(context.Context, *string, int) (Page, error) {
+				opts := Opts{BeforeFetch: func(request int, delay time.Duration) {
+					wantDelay := 30 * time.Second
+					if calls > 0 {
+						wantDelay = tc.want
+					}
+					if request != calls+1 || delay != wantDelay {
+						t.Errorf("request metadata = (%d, %s), want (%d, %s)", request, delay, calls+1, wantDelay)
+					}
+				}}
+				err := Loop(ctx, opts, func(context.Context, *string, int) (Page, error) {
 					calls++
 					if calls == 2 {
 						if elapsed := time.Since(start); elapsed != tc.want {

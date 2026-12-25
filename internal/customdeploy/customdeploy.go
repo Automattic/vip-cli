@@ -52,6 +52,17 @@ func ValidateDeployFileExt(filename string) error {
 	return nil
 }
 
+// ValidationError exposes only a stable reason and size for analytics.
+// The original error may contain a user-supplied path.
+type ValidationError struct {
+	Kind string
+	Size int64
+	Err  error
+}
+
+func (e *ValidationError) Error() string { return e.Err.Error() }
+func (e *ValidationError) Unwrap() error { return e.Err }
+
 // ValidateFile ports validateFile (custom-deploy.ts:74): the gate
 // sequence ahead of upload. maxSize is injectable for tests; 0 uses the
 // 4 GiB production limit.
@@ -62,30 +73,30 @@ func ValidateFile(meta upload.FileMeta, maxSize int64) error {
 
 	fi, statErr := os.Stat(meta.FileName)
 	if statErr != nil {
-		return fmt.Errorf("Unable to access file %s", meta.FileName)
+		return &ValidationError{Kind: "invalid-file", Err: fmt.Errorf("Unable to access file %s", meta.FileName)}
 	}
 	if !meta.IsCompressed {
-		return fmt.Errorf("Please compress file %s before uploading.", meta.FileName)
+		return &ValidationError{Kind: "uncompressed-file", Err: fmt.Errorf("Please compress file %s before uploading.", meta.FileName)}
 	}
 	if err := ValidateDeployFilename(meta.BaseName); err != nil {
-		return err
+		return &ValidationError{Kind: "invalid-filename", Err: err}
 	}
 	if err := ValidateDeployFileExt(meta.FileName); err != nil {
-		return err
+		return &ValidationError{Kind: "invalid-extension", Err: err}
 	}
 	if f, err := os.Open(meta.FileName); err != nil { // #nosec G304 -- checkFileAccess parity
-		return fmt.Errorf("File '%s' does not exist or is not readable.", meta.FileName)
+		return &ValidationError{Kind: "appfile-unreadable", Err: fmt.Errorf("File '%s' does not exist or is not readable.", meta.FileName)}
 	} else {
 		f.Close()
 	}
 	if fi.IsDir() {
-		return fmt.Errorf("Path '%s' is not a file.", meta.FileName)
+		return &ValidationError{Kind: "appfile-notfile", Err: fmt.Errorf("Path '%s' is not a file.", meta.FileName)}
 	}
 	if fi.Size() == 0 {
-		return fmt.Errorf("File '%s' is empty.", meta.FileName)
+		return &ValidationError{Kind: "appfile-empty", Err: fmt.Errorf("File '%s' is empty.", meta.FileName)}
 	}
 	if fi.Size() > maxSize {
-		return fmt.Errorf("The deploy file size (%d bytes) exceeds the limit (%d bytes).", fi.Size(), maxSize)
+		return &ValidationError{Kind: "appfile-toobig", Size: fi.Size(), Err: fmt.Errorf("The deploy file size (%d bytes) exceeds the limit (%d bytes).", fi.Size(), maxSize)}
 	}
 	return nil
 }

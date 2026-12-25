@@ -250,7 +250,7 @@ export class PhpMyAdminCommand {
 			const error = err as Error & {
 				graphQLErrors?: GraphQLFormattedError[];
 			};
-			void this.track( 'error', {
+			await this.track( 'error', {
 				error_type: 'enable_pma',
 				error_message: error.message,
 				stack: error.stack,
@@ -278,7 +278,7 @@ export class PhpMyAdminCommand {
 			const error = err as Error & {
 				graphQLErrors?: GraphQLFormattedError[];
 			};
-			void this.track( 'error', {
+			await this.track( 'error', {
 				error_type: 'generate_pma_url',
 				error_message: error.message,
 				stack: error.stack,

@@ -49,7 +49,7 @@ describe( 'custom deploy large archive file validation', () => {
 
 		expect( trackEventWithEnv ).toHaveBeenCalledWith( 123, 456, 'deploy_app_command_error', {
 			error_type: 'large-archive-files',
-			large_archive_files: [ 'mysite/plugins/big-plugin.tar.gz' ],
+			large_archive_file_count: 1,
 		} );
 		expect( exitSpy.mock.calls[ 0 ][ 0 ] ).toContain(
 			'Deploy archive contains archive file(s) larger than 20.0 MB in the deploy archive'
@@ -70,7 +70,6 @@ describe( 'custom deploy large archive file validation', () => {
 
 		expect( trackEventWithEnv ).toHaveBeenCalledWith( 123, 456, 'deploy_app_command_error', {
 			error_type: 'large-archive-file-verify-failed',
-			verify_error: 'invalid archive',
 		} );
 		expect( exitSpy.mock.calls[ 0 ][ 0 ] ).toContain(
 			'Unable to verify large archive files in the deploy archive: invalid archive'

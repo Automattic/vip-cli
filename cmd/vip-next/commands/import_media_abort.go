@@ -43,6 +43,7 @@ func importMediaAbortConfirmMessage() string {
 
 func runImportMediaAbort(cmd *cobra.Command, args []string) error {
 	ae := appctx.FromContext(cmd.Context())
+	track := importTracker(ae)
 	if ae == nil {
 		return errors.New("appctx not set; this is a wiring bug")
 	}
@@ -50,12 +51,12 @@ func runImportMediaAbort(cmd *cobra.Command, args []string) error {
 	out := cmd.OutOrStdout()
 
 	if !mediaimport.IsSupportedApp(ae.App.Type) {
-		trackEvent("import_media_command_error", map[string]any{"errorType": "unsupported-app"})
+		track("import_media_command_error", map[string]any{"errorType": "unsupported-app"})
 		// vip-import-media-abort.js:78 wording (differs from status's).
 		return errors.New("The type of application you specified does not currently support media file imports.")
 	}
 
-	trackEvent("import_media_abort_execute", nil)
+	track("import_media_abort_execute", nil)
 
 	tracker := mediaimport.NewTracker()
 	tracker.SetPrefix("\n=============================================================\nAborting this media import.\n")
@@ -67,7 +68,7 @@ func runImportMediaAbort(cmd *cobra.Command, args []string) error {
 	if _, err := gql.AbortMediaImport(gql.WithAllowGQLErrors(cmd.Context()), cfg.GQLClient, input); err != nil {
 		// js:103-108 — print and exit 0.
 		fmt.Fprintln(out, color.RedString("Error:"), err.Error())
-		trackEvent("import_media_abort_execute_error", map[string]any{"error": "Error: " + err.Error()})
+		track("import_media_abort_execute_error", map[string]any{"error": "Error: " + err.Error()})
 		return nil
 	}
 

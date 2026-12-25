@@ -76,7 +76,7 @@ func TestLoginAcceptsValidToken(t *testing.T) {
 		OpenURL:   func(u string) error { openCalled = true; return nil },
 		ReadToken: func() (string, error) { return raw, nil },
 		SaveToken: func(s string) error { saved = s; return nil },
-		Alias:     func(id int64) { aliased = id },
+		Alias:     func(token *Token) { aliased = token.ID },
 	}
 	tok, err := lf.Run()
 	if err != nil {
@@ -114,7 +114,7 @@ func TestLoginPersistenceFailurePreventsAlias(t *testing.T) {
 		OpenURL:   func(string) error { return nil },
 		ReadToken: func() (string, error) { return raw, nil },
 		SaveToken: func(string) error { return errors.New("save failed") },
-		Alias:     func(int64) { aliasCalled = true },
+		Alias:     func(*Token) { aliasCalled = true },
 	}
 	if _, err := lf.Run(); err == nil || err.Error() != "save failed" {
 		t.Fatalf("Run error = %v, want save failed", err)

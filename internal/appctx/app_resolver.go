@@ -33,13 +33,17 @@ func WithAppContext(cfg AppContextConfig) Middleware {
 	return func(next RunFunc) RunFunc {
 		return func(cmd *cobra.Command, args []string) error {
 			appFlag := lookupFlag(cmd, "app")
-			if appFlag == "" {
+			prompt := appFlag == ""
+			if prompt {
+				Track(cmd, "command_appcontext_list_fetch", "")
 				prompted, err := Input(cmd, "App name or ID:", "")
 				if err != nil {
+					Track(cmd, "command_appcontext_list_select_error", "Invalid app selected")
 					return fmt.Errorf("--app is required: %w", err)
 				}
 				appFlag = strings.TrimSpace(prompted)
 				if appFlag == "" {
+					Track(cmd, "command_appcontext_list_select_error", "Invalid app selected")
 					return fmt.Errorf("--app is required")
 				}
 			}
@@ -48,7 +52,17 @@ func WithAppContext(cfg AppContextConfig) Middleware {
 
 			app, envs, err := resolveApp(cmd, cfg.Client, appFlag, envFlag)
 			if err != nil {
+				if prompt {
+					Track(cmd, "command_appcontext_list_fetch_error", "App lookup failed")
+				} else {
+					Track(cmd, "command_appcontext_param_error", "App lookup failed")
+				}
 				return err
+			}
+			if prompt {
+				Track(cmd, "command_appcontext_list_select_success", "")
+			} else {
+				Track(cmd, "command_appcontext_param_select", "")
 			}
 
 			ae := FromContext(cmd.Context())
@@ -104,7 +118,11 @@ func resolveApp(cmd *cobra.Command, client graphql.Client, appKey, envKey string
 				envGetters = append(envGetters, e)
 			}
 		}
-		return buildApp(resp.App.Id, resp.App.Name, resp.App.Type, resp.App.TypeId), envsFromGetters(envGetters), nil
+		app := buildApp(resp.App.Id, resp.App.Name, resp.App.Type, resp.App.TypeId)
+		if org := resp.App.Organization; org != nil {
+			app.setOrganization(org.Id, org.SalesforceId)
+		}
+		return app, envsFromGetters(envGetters), nil
 	}
 
 	resp, err := gql.ResolveAppByName(ctx, client, appKey)
@@ -121,7 +139,20 @@ func resolveApp(cmd *cobra.Command, client graphql.Client, appKey, envKey string
 			envGetters = append(envGetters, e)
 		}
 	}
-	return buildApp(edge.Id, edge.Name, edge.Type, edge.TypeId), envsFromGetters(envGetters), nil
+	app := buildApp(edge.Id, edge.Name, edge.Type, edge.TypeId)
+	if org := edge.Organization; org != nil {
+		app.setOrganization(org.Id, org.SalesforceId)
+	}
+	return app, envsFromGetters(envGetters), nil
+}
+
+func (a *App) setOrganization(id *int64, sfid *string) {
+	if id != nil {
+		a.OrgID = *id
+	}
+	if sfid != nil {
+		a.OrgSFID = *sfid
+	}
 }
 
 func buildApp(id *int64, name *string, appType *string, typeId *int64) App {

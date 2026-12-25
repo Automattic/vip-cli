@@ -46,11 +46,11 @@ type LoginFlow struct {
 	OpenURL   func(url string) error
 	ReadToken func() (string, error)
 	SaveToken func(rawJWT string) error
-	Alias     func(userID int64)
+	Alias     func(*Token)
 }
 
 // NewProductionLoginFlow wires real I/O: survey prompts, system browser, keychain store.
-func NewProductionLoginFlow(store *Store, tracker Tracker, alias func(int64)) *LoginFlow {
+func NewProductionLoginFlow(store *Store, tracker Tracker, alias func(*Token)) *LoginFlow {
 	return &LoginFlow{
 		Stdout:    os.Stdout,
 		Tracker:   tracker,
@@ -92,7 +92,7 @@ func (l *LoginFlow) Run() (*Token, error) {
 	}
 
 	if err := l.OpenURL(TokenURL); err != nil {
-		l.track("login_command_browser_error", map[string]any{"error": err.Error()})
+		l.track("login_command_browser_error", map[string]any{"error": "Browser launch failed"})
 	} else {
 		l.track("login_command_browser_opened", nil)
 	}
@@ -129,7 +129,7 @@ func (l *LoginFlow) Run() (*Token, error) {
 	}
 
 	if l.Alias != nil {
-		l.Alias(tok.ID)
+		l.Alias(tok)
 	}
 
 	l.track("login_command_token_submit_success", nil)

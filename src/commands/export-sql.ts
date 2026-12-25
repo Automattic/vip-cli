@@ -382,11 +382,7 @@ export class ExportSQLCommand {
 				fs.accessSync( path.parse( this.outputFile ).dir, fs.constants.W_OK );
 			} catch ( err ) {
 				const error = err as Error;
-				await this.track( 'error', {
-					error_type: 'cannot_write_to_path',
-					error_message: `Cannot write to the specified path: ${ error?.message }`,
-					stack: error?.stack,
-				} );
+				await this.track( 'error', { error_type: 'cannot_write_to_path' } );
 				exit.withError( `Cannot write to the specified path: ${ error?.message }` );
 			}
 		}
@@ -469,11 +465,7 @@ export class ExportSQLCommand {
 			const error = err as Error;
 			this.progressTracker.stepFailed( this.steps.DOWNLOAD );
 			this.stopProgressTracker();
-			await this.track( 'error', {
-				error_type: 'download_failed',
-				error_message: error.message,
-				stack: error.stack,
-			} );
+			await this.track( 'error', { error_type: 'download_failed' } );
 			exit.withError( `Error downloading exported file: ${ error.message }` );
 		}
 	}
@@ -493,10 +485,7 @@ export class ExportSQLCommand {
 		);
 
 		if ( ! latestBackup ) {
-			await this.track( 'error', {
-				error_type: 'no_backup_found',
-				error_message: 'No backup found for the site',
-			} );
+			await this.track( 'error', { error_type: 'no_backup_found' } );
 			exit.withError( `No backup found for site ${ this.app.name }` );
 		}
 
@@ -527,22 +516,14 @@ export class ExportSQLCommand {
 				const error = err as Error;
 				// Todo: match error code instead of message substring
 				if ( error.message.includes( 'Backup Copy already in progress' ) ) {
-					await this.track( 'error', {
-						error_type: 'job_already_running',
-						error_message: error.message,
-						stack: error.stack,
-					} );
+					await this.track( 'error', { error_type: 'job_already_running' } );
 					exit.withError(
 						'There is an export job already running for this environment: ' +
 							`https://dashboard.wpvip.com/apps/${ this.app.id }/${ this.env.uniqueLabel }/database/backups\n` +
 							'Currently, we allow only one export job at a time, per site. Please try again later.'
 					);
 				} else {
-					await this.track( 'error', {
-						error_type: 'create_export_job',
-						error_message: error.message,
-						stack: error.stack,
-					} );
+					await this.track( 'error', { error_type: 'create_export_job' } );
 				}
 				exit.withError( `Error creating export job: ${ error.message }` );
 			}
@@ -607,11 +588,7 @@ export class ExportSQLCommand {
 		} catch ( err ) {
 			const message = parseApiError( err ) ?? 'Unknown error';
 
-			await this.track( 'error', {
-				error_type: 'live_backup_copy',
-				error_message: message,
-				stack: err instanceof Error ? err.stack : undefined,
-			} );
+			await this.track( 'error', { error_type: 'live_backup_copy' } );
 
 			exit.withError( `Error creating live backup copy: ${ message }` );
 		}

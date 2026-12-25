@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/Automattic/vip/internal/debuglog"
 )
@@ -35,8 +36,11 @@ const InPlaceConfirmMessage = "Are you sure you want to run search and replace o
 //   - `vip dev-env import sql` reaches this through resolveImportPath with no
 //     batchMode (dev-environment-core.ts:854) and DOES prompt.
 type Options struct {
-	InPlace bool
-	Output  string // non-empty => write to this path; empty + !InPlace => temp file
+	// Track is supplied only for invocations that use Node's searchAndReplace.
+	Track    func(string, map[string]any)
+	IsImport bool
+	InPlace  bool
+	Output   string // non-empty => write to this path; empty + !InPlace => temp file
 }
 
 // Result mirrors SearchReplaceOutput (search-and-replace.ts:108).
@@ -91,8 +95,48 @@ func statExists(path string) bool {
 	return err == nil
 }
 
-// Run ports searchAndReplace (search-and-replace.ts:114) minus prompts and
-// telemetry (caller's job): determine replacements, wire input/output
+// StartTracking records file metadata only. Call the returned function on
+// success, whether replacement runs in the file pipeline or via WP-CLI.
+func StartTracking(path string, dumpType DumpType, opts Options) func() {
+	if opts.Track == nil {
+		return func() {}
+	}
+	opts.Track("searchreplace_started", map[string]any{
+		"is_import": opts.IsImport, "in_place": opts.InPlace, "sqldump_type": string(dumpType),
+	})
+	started := time.Now()
+	var fileSize int64
+	if fi, err := os.Stat(path); err == nil {
+		fileSize = fi.Size()
+	}
+	return func() {
+		opts.Track("searchreplace_completed", map[string]any{
+			"file_size": fileSize, "time_to_run": float64(time.Since(started)) / float64(time.Millisecond), "sqldump_type": string(dumpType),
+		})
+	}
+}
+
+// TrackCancellation mirrors the events before Node's early process.exit().
+// The caller owns the confirmation gate, so a decline never starts the pipeline.
+func TrackCancellation(path string, isImport bool, track func(string, map[string]any)) {
+	if track == nil {
+		return
+	}
+	// A decline must not block on a pipe or device.
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+		return
+	}
+	details, err := GetSqlDumpDetails(path)
+	if err != nil {
+		return
+	}
+	props := map[string]any{"is_import": isImport, "in_place": true, "sqldump_type": string(details.Type)}
+	track("searchreplace_started", props)
+	track("search_replace_in_place_cancelled", props)
+}
+
+// Run ports searchAndReplace (search-and-replace.ts:114) minus the prompt:
+// determine replacements, wire input/output
 // files, stream input → go-search-replace → (optional mydumper fix) →
 // output.
 func Run(fileName string, pairs []string, opts Options) (*Result, error) {
@@ -110,6 +154,8 @@ func RunContext(ctx context.Context, fileName string, pairs []string, opts Optio
 	if err != nil {
 		return nil, err
 	}
+
+	completed := StartTracking(fileName, details.Type, opts)
 
 	// Node: pairs.flatMap(pair => pair.split(',').map(trim)) (ts:148)
 	var replacements []string
@@ -202,6 +248,7 @@ func RunContext(ctx context.Context, fileName string, pairs []string, opts Optio
 		return nil, err
 	}
 	committed = true
+	completed()
 	debuglog.Printf(ctx, "@automattic/vip:lib:search-and-replace", "stage=completed")
 
 	return &Result{InputFileName: fileName, OutputFileName: outputPath}, nil

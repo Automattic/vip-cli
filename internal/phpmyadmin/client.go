@@ -101,6 +101,7 @@ const (
 )
 
 type userError struct {
+	stage   string
 	message string
 	cause   error
 }
@@ -108,15 +109,24 @@ type userError struct {
 func (e *userError) Error() string { return e.message }
 func (e *userError) Unwrap() error { return e.cause }
 
+// FailureStage identifies the failed operation without parsing user-facing text.
+func FailureStage(err error) string {
+	var failure *userError
+	if errors.As(err, &failure) {
+		return failure.stage
+	}
+	return "unknown"
+}
+
 func enableFailure(err error) error {
 	if hasGraphQLErrorMessage(err, "Unauthorized") {
-		return &userError{message: permissionErrorMessage, cause: err}
+		return &userError{stage: "enable_pma", message: permissionErrorMessage, cause: err}
 	}
-	return &userError{message: enableErrorMessage, cause: err}
+	return &userError{stage: "enable_pma", message: enableErrorMessage, cause: err}
 }
 
 func generateFailure(err error) error {
-	return &userError{message: "Failed to generate phpMyAdmin URL: " + err.Error(), cause: err}
+	return &userError{stage: "generate_pma_url", message: "Failed to generate phpMyAdmin URL: " + err.Error(), cause: err}
 }
 
 func hasGraphQLErrorMessage(err error, want string) bool {

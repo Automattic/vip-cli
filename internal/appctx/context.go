@@ -11,9 +11,11 @@ import "context"
 // which is interpreted as "unknown / not Node.js" — preserving Node parity for
 // callers that branch on TypeId == 1.
 type App struct {
-	ID     int64
-	Name   string
-	TypeId int64
+	ID      int64
+	Name    string
+	TypeId  int64
+	OrgID   int64
+	OrgSFID string
 	// Type is the human-readable application type (e.g. "WordPress",
 	// "node"). Media-import commands gate on it (media-file-import.ts:18).
 	Type string

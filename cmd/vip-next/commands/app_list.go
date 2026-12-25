@@ -25,29 +25,24 @@ func AppListCmd() *cobra.Command {
 	// so it wins the auto-derived -f (src/lib/cli/command.js:1090-1095).
 	cmd.Flags().StringP("format", "f", "table",
 		"Render output in a particular format. Accepts \"table\" (default), \"csv\", \"json\".")
-	cfg := GetConfig()
-	mw := []appctx.Middleware{}
-	if cfg.Tracker != nil {
-		mw = append(mw, appctx.WithTelemetry(cfg.Tracker, "app_list", nil))
-	}
-	return appctx.Build(cmd, mw...).WithRenderableRun(
+	return appctx.Build(cmd).WithRenderableRun(
 		appctx.WithFormat(cmd, "table", "table", "csv", "json")(runAppList),
 	)
 }
 
 func runAppList(cmd *cobra.Command, args []string) (any, error) {
 	cfg := GetConfig()
+	trackEvent("app_list_command_execute", nil)
 	first := int64(100)
 	resp, err := gql.AppList(cmd.Context(), cfg.GQLClient, &first, nil)
 	if err != nil {
 		// Node parity: print fetch errors to stdout and exit 0.
 		fmt.Fprintf(cmd.OutOrStdout(), "Failed to fetch apps: %s\n", err.Error())
-		if cfg.Tracker != nil {
-			cfg.Tracker.TrackEvent("app_list_command_fetch_error", map[string]any{"error": err.Error()})
-		}
+		trackEvent("app_list_command_fetch_error", map[string]any{"error": "App list request failed"})
 		return nil, nil
 	}
 	if resp.Apps == nil || len(resp.Apps.Edges) == 0 {
+		trackEvent("app_list_command_fetch_error", map[string]any{"error": "No apps found"})
 		fmt.Fprintln(cmd.OutOrStdout(), "No apps found")
 		return nil, nil
 	}
@@ -63,6 +58,8 @@ func runAppList(cmd *cobra.Command, args []string) (any, error) {
 		}
 		rows = append(rows, row)
 	}
+	trackEvent("app_list_command_success", nil)
+	trackEvent("command_output", map[string]any{"format": appctx.FormatFromContext(cmd.Context())})
 	return rows, nil
 }
 

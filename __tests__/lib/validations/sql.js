@@ -29,10 +29,12 @@ jest.mock( '../../../src/lib/tracker', () => ( {
 } ) );
 jest.mock( '@wwa/single-line-log', () => ( { stdout: jest.fn() } ) );
 
+let trackEvent;
 function freshValidate() {
 	let validate;
 	jest.isolateModules( () => {
 		( { validate } = require( '../../../src/lib/validations/sql' ) );
+		( { trackEvent } = require( '../../../src/lib/tracker' ) );
 	} );
 	return validate;
 }
@@ -104,6 +106,12 @@ describe( 'lib/validations/sql', () => {
 				debug( 'Error:', err.toString() );
 			}
 			debug( 'output', output );
+		} );
+		it( 'serializes the check counts for the Tracks form', () => {
+			const failure = trackEvent.mock.calls.find(
+				( [ name ] ) => name === 'import_validate_sql_command_failure'
+			);
+			expect( JSON.parse( failure[ 1 ].error ).problems_found ).toBeGreaterThan( 0 );
 		} );
 		it( 'an error, and exits with code 1', () => {
 			expect( mockExit ).toHaveBeenCalledWith( ERROR_CODE );

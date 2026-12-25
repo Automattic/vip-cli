@@ -17,6 +17,7 @@ type Project struct {
 
 // Service is one compose service. Field order here is the YAML emission order.
 type Service struct {
+	NetworkMode string               `yaml:"network_mode,omitempty"`
 	Image       string               `yaml:"image,omitempty"`
 	Command     string               `yaml:"command,omitempty"`
 	Entrypoint  string               `yaml:"entrypoint,omitempty"`

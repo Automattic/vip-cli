@@ -203,3 +203,17 @@ test.each( [ false, true ] )(
 		expect( process.exit ).toHaveBeenCalledWith( 3 );
 	}
 );
+
+test.each( [
+	[ [ 'option', 'get', 'secret' ], '"option" "get"' ],
+	[ [ 'user', 'list', '--password=secret' ], '"user" "list"' ],
+	[ [ 'eval', 'secret' ], 'other' ],
+	[ [ 'plugin', '--token=secret' ], 'other' ],
+	[ [ 'custom', 'secret' ], 'other' ],
+] )( 'only groups known WP commands for analytics (%j)', async ( args, command ) => {
+	await mockHandler( args, options );
+	expect( mockTrackEvent ).toHaveBeenCalledWith(
+		'wpcli_command_execute',
+		expect.objectContaining( { command } )
+	);
+} );

@@ -1,13 +1,19 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
+	"github.com/Khan/genqlient/graphql"
 	"github.com/spf13/cobra"
 
 	"github.com/Automattic/vip/internal/auth"
+	"github.com/Automattic/vip/internal/gql"
 	"github.com/Automattic/vip/internal/keychain"
+	"github.com/Automattic/vip/internal/telemetry"
 )
 
 // trackerAdapter adapts the package trackEvent helper to auth.Tracker.
@@ -36,11 +42,7 @@ func LoginCmd() *cobra.Command {
 			cfg := GetConfig()
 			store := auth.NewStore(keychain.New(cfg.APIHost))
 
-			var alias func(int64)
-			if cfg.Tracker != nil {
-				alias = cfg.Tracker.AliasUser
-			}
-			flow := auth.NewProductionLoginFlow(store, trackerAdapter{track: trackEvent}, alias)
+			flow := NewLoginFlow(cfg.APIHost, store, cfg.Tracker)
 
 			if _, err := flow.Run(); err != nil {
 				// Node parity: cancel + printed validation failures end the command
@@ -54,4 +56,35 @@ func LoginCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// NewLoginFlow is used by explicit login and bootstrap login. Bind the new
+// session before the alias and success events query staff status.
+func NewLoginFlow(host string, store *auth.Store, tracker *telemetry.Tracker) *auth.LoginFlow {
+	if tracker == nil {
+		return auth.NewProductionLoginFlow(store, nil, nil)
+	}
+	return auth.NewProductionLoginFlow(store, trackerAdapter{track: tracker.TrackEvent}, func(tok *auth.Token) {
+		ConfigureStaffLookup(tracker, host, tok.Raw)
+		tracker.AliasUser(tok.ID)
+	})
+}
+
+// ConfigureStaffLookup resolves the staff flag lazily once per session. This metadata request must
+// never trigger a login, retry, step-up flow or process exit.
+func ConfigureStaffLookup(tracker *telemetry.Tracker, host, token string) {
+	if tracker == nil || tracker.Disabled || token == "" {
+		return
+	}
+	client, ok := tracker.Client.(*telemetry.TracksClient)
+	if !ok {
+		return
+	}
+	client.IsVIP = sync.OnceValue(func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		api := graphql.NewClient(host+"/graphql", gql.NewClient(gql.Config{APIHost: host, Token: token}))
+		res, err := gql.IsVIP(ctx, api)
+		return err == nil && res != nil && res.Me != nil && res.Me.IsVIP != nil && *res.Me.IsVIP
+	})
 }

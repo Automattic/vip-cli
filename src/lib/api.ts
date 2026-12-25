@@ -16,7 +16,7 @@ import { Headers, type HeadersInit } from 'undici';
 import { API_URL } from './api/constants';
 import { safeGraphQLErrorDebugInfo } from './api/error-debug';
 import http from './api/http';
-import { ENV_TOKEN_NAME } from './token';
+import { ENV_TOKEN_NAME, KeychainError } from './token';
 
 // Config — re-exported from ./api/constants so modules in the rechallenge tree
 // can import them without pulling in the full api.ts graph (which would create
@@ -53,6 +53,12 @@ export function shouldRetryRequest(
 		)
 	) {
 		debug( `Request failed. ${ debugSuffix }` );
+
+		return false;
+	}
+
+	if ( error instanceof KeychainError ) {
+		debug( `Request not sent; the keychain refused to provide the token. ${ debugSuffix }` );
 
 		return false;
 	}

@@ -83,6 +83,7 @@ async function findLargeArchiveFilesInTarArchive(
 
 	await tar.list( {
 		file: filePath,
+		strict: true,
 		onReadEntry: entry => {
 			if (
 				entry.type === 'File' &&
@@ -126,7 +127,7 @@ export function validateDeployFileExt( filename: string ): void {
 	const ext = getDeployFileExt( filename );
 
 	if ( ! [ '.zip', '.tar.gz', '.tgz' ].includes( ext ) ) {
-		exit.withError( errorMessages.invalidExt );
+		throw new Error( errorMessages.invalidExt );
 	}
 }
 
@@ -139,7 +140,7 @@ export function validateFilename( filename: string ) {
 	const re = /^[a-z0-9\-_.]+$/i;
 
 	if ( ! re.test( filename ) ) {
-		exit.withError( errorMessages.invalidChars( filename, '[0-9,a-z,A-Z,-,_,.]' ) );
+		throw new Error( errorMessages.invalidChars( filename, '[0-9,a-z,A-Z,-,_,.]' ) );
 	}
 }
 

@@ -69,6 +69,16 @@ export class NonZeroExitCodeError extends Error {
 
 export class APIError extends Error {}
 
+// Keep a stable error category without forwarding a server message to Tracks.
+class SSHAuthError extends Error {
+	constructor(
+		public readonly reason: 'no_ssh_auth_data' | 'trigger_failed',
+		message: string
+	) {
+		super( message );
+	}
+}
+
 export class WPCliCommandOverSSH {
 	private readonly track: CommandTracker;
 
@@ -100,18 +110,12 @@ export class WPCliCommandOverSSH {
 		debug( "Requesting SSH authentication for command '%s'", command );
 
 		try {
-			const sshAuth = await this.getSSHAuthForCommand( command, extraTrackingInfo );
+			const sshAuth = await this.getSSHAuthForCommand( command );
 
 			const data = sshAuth.data?.triggerWPCLICommandOnAppEnvironment;
 
-			if ( ! data ) {
-				await this.track( 'error', {
-					error: 'no_ssh_auth_data',
-					message: 'No SSH authentication data received',
-					...extraTrackingInfo,
-				} );
-
-				throw new Error( 'WP-CLI SSH Authentication failed' );
+			if ( ! data?.sshAuthentication ) {
+				throw new SSHAuthError( 'no_ssh_auth_data', 'WP-CLI SSH Authentication failed' );
 			}
 
 			debug( 'Connecting to SSH', {
@@ -137,7 +141,6 @@ export class WPCliCommandOverSSH {
 				await this.track( 'error', {
 					guid: err.guid,
 					error: 'non_zero_exit_code',
-					message: `Command failed with exit code ${ err.exitCode }`,
 					...extraTrackingInfo,
 				} );
 
@@ -147,7 +150,6 @@ export class WPCliCommandOverSSH {
 
 				await this.track( 'error', {
 					error: 'api_error',
-					message: `API Error: ${ err.message }`,
 					...extraTrackingInfo,
 				} );
 
@@ -158,8 +160,7 @@ export class WPCliCommandOverSSH {
 			console.error( `${ chalk.red( 'Error:' ) } ${ message }` );
 
 			await this.track( 'error', {
-				error: 'ssh_command_failed',
-				message: `Error executing command over SSH: ${ message }`,
+				error: err instanceof SSHAuthError ? err.reason : 'ssh_command_failed',
 				...extraTrackingInfo,
 			} );
 
@@ -257,10 +258,7 @@ export class WPCliCommandOverSSH {
 		} );
 	}
 
-	private async getSSHAuthForCommand(
-		command: string,
-		extraTrackingInfo: Record< string, unknown > | undefined
-	) {
+	private async getSSHAuthForCommand( command: string ) {
 		const api = API();
 
 		try {
@@ -281,15 +279,7 @@ export class WPCliCommandOverSSH {
 				throw new APIError( message );
 			}
 
-			const message = error instanceof Error ? error.message : String( error );
-
-			await this.track( 'error', {
-				error: 'trigger_failed',
-				message,
-				...extraTrackingInfo,
-			} );
-
-			throw new Error( `Unable to trigger the WP-CLI command` );
+			throw new SSHAuthError( 'trigger_failed', 'Unable to trigger the WP-CLI command' );
 		}
 	}
 }

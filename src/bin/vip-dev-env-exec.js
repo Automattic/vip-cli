@@ -119,6 +119,11 @@ command( {
 
 				// Unfortunately, we are unable to get the exit code from Lando :-(
 				process.exitCode = 1;
+				await trackEvent( 'dev_env_exec_command_error', {
+					...trackingInfo,
+					failure: 'Command failed',
+				} );
+				return;
 			}
 
 			await trackEvent( 'dev_env_exec_command_success', trackingInfo );

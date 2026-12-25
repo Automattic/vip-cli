@@ -68,6 +68,7 @@ type BackupAndJobs struct {
 
 // Deps injects every side effect for tests.
 type Deps struct {
+	OnError      func(kind string)
 	FetchStatus  func(ctx context.Context) (*BackupAndJobs, error)
 	CreateExport func(ctx context.Context, backupID int64) error
 	GenerateLink func(ctx context.Context, backupID int64) (string, error)
@@ -116,6 +117,9 @@ func exportJobFor(st *BackupAndJobs) *ExportJob {
 // to stdout that shifts the terminal cursor, so the renderer's final cursor-up
 // undershoots and leaves a duplicated top line (the dev-env sync progress bug).
 func Run(ctx context.Context, tracker *tui.ProgressTracker, opts Options, deps Deps, out io.Writer) (string, error) {
+	if deps.OnError == nil {
+		deps.OnError = func(string) {}
+	}
 	interval := opts.Interval
 	if interval == 0 {
 		interval = DefaultPollInterval
@@ -128,6 +132,7 @@ func Run(ctx context.Context, tracker *tui.ProgressTracker, opts Options, deps D
 	if opts.OutputFile != "" {
 		dir := filepath.Dir(opts.OutputFile)
 		if err := checkWritable(dir); err != nil {
+			deps.OnError("cannot_write_to_path")
 			return "", fmt.Errorf("Cannot write to the specified path: %s", err.Error())
 		}
 	}
@@ -149,12 +154,14 @@ func Run(ctx context.Context, tracker *tui.ProgressTracker, opts Options, deps D
 		copyID, err := deps.StartLive(ctx, cfg)
 		if err != nil {
 			// export-sql.ts:612 wraps every live-copy failure.
+			deps.OnError("live_backup_copy")
 			return "", fmt.Errorf("Error creating live backup copy: %s", err.Error())
 		}
 		_ = tracker.StepSuccess(StepPrepare)
 		_ = tracker.StepRunning(StepCreate)
 		liveURL, liveSize, err := deps.PollLiveURL(ctx, copyID)
 		if err != nil {
+			deps.OnError("live_backup_copy")
 			return "", fmt.Errorf("Error creating live backup copy: %s", err.Error())
 		}
 		_ = tracker.StepSuccess(StepCreate)
@@ -209,6 +216,7 @@ func Run(ctx context.Context, tracker *tui.ProgressTracker, opts Options, deps D
 		}
 	}); err != nil {
 		_ = tracker.StepFailed(StepDownload)
+		deps.OnError("download_failed")
 		return "", fmt.Errorf("Error downloading exported file: %s", err.Error())
 	}
 	_ = tracker.StepSuccess(StepDownload)
@@ -233,6 +241,7 @@ func runStandardBackupFlow(ctx context.Context, tracker *tui.ProgressTracker, op
 		return "", err
 	}
 	if st.LatestBackup == nil {
+		deps.OnError("no_backup_found")
 		return "", fmt.Errorf("No backup found for site %s", opts.AppName)
 	}
 	latest := st.LatestBackup
@@ -256,9 +265,11 @@ func runStandardBackupFlow(ctx context.Context, tracker *tui.ProgressTracker, op
 		if err := deps.CreateExport(ctx, latest.ID); err != nil {
 			// export-sql.ts:525-543.
 			if strings.Contains(err.Error(), "Backup Copy already in progress") {
+				deps.OnError("job_already_running")
 				return "", fmt.Errorf("There is an export job already running for this environment: https://dashboard.wpvip.com/apps/%d/%s/database/backups\nCurrently, we allow only one export job at a time, per site. Please try again later.",
 					opts.AppID, opts.EnvUniqueLabel)
 			}
+			deps.OnError("create_export_job")
 			return "", fmt.Errorf("Error creating export job: %s", err.Error())
 		}
 	}

@@ -123,6 +123,10 @@ cmd.argv( process.argv, async ( arg, opt ) => {
 			`Environment already exists\n\n\nTo start the environment run:\n\n${ startCommand }\n\n` +
 			`To create another environment use ${ chalk.bold( '--slug' ) } option with a unique name.\n`;
 
+		await trackEvent( 'dev_env_create_command_error', {
+			...trackingInfo,
+			failure: 'Environment already exists',
+		} );
 		exit.withError( messageToShow );
 	}
 

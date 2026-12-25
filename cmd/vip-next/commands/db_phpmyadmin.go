@@ -13,6 +13,7 @@ import (
 
 	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/phpmyadmin"
+	"github.com/Automattic/vip/internal/telemetry"
 )
 
 // openURLFn is a package-level seam so tests can avoid actually opening
@@ -85,10 +86,8 @@ func runDBPhpmyadmin(cmd *cobra.Command, args []string) error {
 	silent, _ := cmd.Flags().GetBool("silent")
 	cfg := GetConfig()
 
-	trackEvent("phpmyadmin_command_execute", map[string]any{
-		"app": ae.App.ID,
-		"env": ae.Env.ID,
-	})
+	track := dataCommandTracker(cfg, ae, "phpmyadmin", map[string]any{})
+	track("execute", nil)
 
 	// Node prints a yellow note describing platform-specific access before
 	// kicking the progress tracker. We match that here, but on stderr to
@@ -109,10 +108,13 @@ func runDBPhpmyadmin(cmd *cobra.Command, args []string) error {
 		PostEnableWait: phpmyadminPostEnableWait(),
 	})
 	if err != nil {
-		trackEvent("phpmyadmin_command_error", map[string]any{"error": err.Error()})
+		track("error", map[string]any{
+			"error_type":    phpmyadmin.FailureStage(err),
+			"error_message": telemetry.ScrubErrorText(err.Error()),
+		})
 		return err
 	}
-	trackEvent("phpmyadmin_command_success", nil)
+	track("success", nil)
 
 	if printURL {
 		fmt.Fprintln(cmd.OutOrStdout(), res.URL)

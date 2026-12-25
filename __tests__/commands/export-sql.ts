@@ -575,13 +575,8 @@ describe( 'commands/ExportSQLCommand', () => {
 
 			await exportCommand.run();
 
-			expect( mockTracker ).toHaveBeenCalledWith(
-				'error',
-				expect.objectContaining( {
-					error_type: 'download_failed',
-					error_message: 'ops!!!',
-				} )
-			);
+			// Error messages and stacks can include the signed download URL.
+			expect( mockTracker ).toHaveBeenCalledWith( 'error', { error_type: 'download_failed' } );
 			expect( exit.withError ).toHaveBeenCalledWith( 'Error downloading exported file: ops!!!' );
 		} );
 	} );

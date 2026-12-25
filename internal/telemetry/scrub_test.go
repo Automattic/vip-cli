@@ -8,12 +8,6 @@ import (
 	"testing"
 )
 
-// TestScrubErrorTextRemovesTheHomeDirectory is the finding that motivated this
-// function: the cli_error hook ships err.Error() verbatim to
-// public-api.wordpress.com, and vip-next errors interpolate absolute paths
-// constantly (import sql, import media, dev-env, every os.Open failure). The
-// home directory contains the user's account name, which is PII on its own and
-// frequently their real name.
 func TestScrubErrorTextRemovesTheHomeDirectory(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil {
