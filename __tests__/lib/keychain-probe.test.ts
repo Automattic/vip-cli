@@ -10,7 +10,12 @@ jest.mock( 'configstore', () =>
 jest.mock( '../../src/lib/api/http', () => jest.fn() );
 jest.mock( '../../src/lib/tracker', () => ( { trackEvent: jest.fn() } ) );
 
+const originalPlatform = Object.getOwnPropertyDescriptor( process, 'platform' );
 let previousToken: string | undefined;
+
+function setPlatform( platform: NodeJS.Platform ): void {
+	Object.defineProperty( process, 'platform', { value: platform, configurable: true } );
+}
 
 beforeEach( () => {
 	previousToken = process.env.VIP_CLI_TOKEN;
@@ -20,6 +25,9 @@ beforeEach( () => {
 } );
 
 afterEach( () => {
+	if ( originalPlatform ) {
+		Object.defineProperty( process, 'platform', originalPlatform );
+	}
 	if ( previousToken === undefined ) {
 		delete process.env.VIP_CLI_TOKEN;
 	} else {
@@ -40,7 +48,21 @@ describe( 'system keychain probe', () => {
 		} );
 	} );
 
+	it( 'uses file-backed storage on Linux when the native probe rejects', async () => {
+		setPlatform( 'linux' );
+		await jest.isolateModulesAsync( async () => {
+			getPassword.mockRejectedValueOnce( new Error( 'No D-Bus session bus' ) );
+			const { getKeychain } =
+				jest.requireActual< typeof import('../../src/lib/keychain') >( '../../src/lib/keychain' );
+
+			const keychain = await getKeychain();
+
+			await expect( keychain.getPassword( 'test-entry' ) ).resolves.toBe( 'file-backed fixture' );
+		} );
+	} );
+
 	it( 'reports a rejected probe as a read failure and retries on the next read', async () => {
+		setPlatform( 'darwin' );
 		await jest.isolateModulesAsync( async () => {
 			const cause = new Error( 'Keychain interaction not allowed' );
 			getPassword
@@ -78,6 +100,7 @@ describe( 'system keychain probe', () => {
 	} );
 
 	it( 'gives direct callers actionable guidance when the keychain probe fails', async () => {
+		setPlatform( 'darwin' );
 		await jest.isolateModulesAsync( async () => {
 			const cause = new Error( 'Keychain interaction not allowed' );
 			getPassword.mockRejectedValueOnce( cause );
@@ -98,6 +121,7 @@ describe( 'system keychain probe', () => {
 	} );
 
 	it( 'reports a revocation failure without deleting credentials when the probe fails during logout', async () => {
+		setPlatform( 'darwin' );
 		await jest.isolateModulesAsync( async () => {
 			const cause = new Error( 'Keychain interaction not allowed' );
 			getPassword.mockRejectedValueOnce( cause );

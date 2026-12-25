@@ -36,7 +36,13 @@ export async function getKeychain(): Promise< Keychain > {
 		// A missing item resolves to null. A rejected lookup might mean the store is locked.
 		await secure.getPassword( 'non-existent-password-fraude-perit-virtus' );
 	} catch ( error ) {
-		throw new KeychainProbeError( error );
+		if ( process.platform !== 'linux' ) {
+			throw new KeychainProbeError( error );
+		}
+
+		debug( 'Cannot probe Secure keychain; falling back to Insecure keychain (Details: %o)', error );
+		keychain = new Insecure( 'vip-go-cli' );
+		return keychain;
 	}
 
 	debug( 'Using Secure keychain' );
