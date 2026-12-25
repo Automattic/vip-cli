@@ -12,7 +12,7 @@ services:
             MYSQL_PASSWORD: wordpress
             MYSQL_USER: wordpress
         ports:
-            - :3306
+            - 127.0.0.1::3306
         volumes:
             - database_data:/var/lib/mysql
         networks:

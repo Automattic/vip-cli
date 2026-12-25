@@ -80,6 +80,17 @@ describe( 'dev-env materialization', () => {
 		const config = load(
 			fs.readFileSync( path.join( getEnvironmentPath( 'services-unit' ), '.lando.yml' ), 'utf8' )
 		);
+		const { database, elasticsearch, mailpit } = config.services;
+		expect( database.services.ports ).toEqual( [ '127.0.0.1::3306' ] );
+		expect( elasticsearch && elasticsearch.services.ports ).toEqual(
+			enabled ? [ '127.0.0.1::9200' ] : undefined
+		);
+		expect( mailpit && mailpit.services.ports ).toEqual(
+			enabled ? [ '127.0.0.1::1025', '127.0.0.1::8025' ] : undefined
+		);
+		expect( Object.hasOwn( config.services, 'elasticsearch' ) ).toBe( enabled );
+		expect( Object.hasOwn( config.services, 'mailpit' ) ).toBe( enabled );
+
 		for ( const key of [
 			'VIP_DEVENV_MAILPIT',
 			'VIP_DEVENV_PHOTON',
