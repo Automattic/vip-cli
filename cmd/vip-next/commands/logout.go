@@ -34,7 +34,13 @@ func logoutCmd(newKeychain func(string) *keychain.Keychain) *cobra.Command {
 			k := newKeychain(cfg.APIHost)
 			store := auth.NewStore(k)
 
-			if raw, err := store.LoadPrimary(); err == nil && raw != "" {
+			raw, err := store.LoadPrimary()
+			if err != nil && !errors.Is(err, auth.ErrNoToken) {
+				// A token that cannot be read cannot be revoked. Deleting it anyway
+				// would leave it valid on the server with no local copy.
+				return auth.CredentialRevocationError(err)
+			}
+			if raw != "" {
 				_ = auth.PostLogoutContext(cmd.Context(), cfg.APIHost, raw)
 			}
 			if err := store.Delete(); err != nil && !errors.Is(err, auth.ErrNoToken) {
