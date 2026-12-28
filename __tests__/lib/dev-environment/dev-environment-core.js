@@ -3,11 +3,13 @@ import enquirer from 'enquirer';
 import fs from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
+import { fetch } from 'undici';
 
 import app from '../../../src/lib/api/app';
 import {
 	DEV_ENVIRONMENT_NOT_FOUND,
 	DEV_ENVIRONMENT_VERSION,
+	DEV_ENVIRONMENT_WORDPRESS_CACHE_KEY,
 } from '../../../src/lib/constants/dev-environment';
 import { resolvePath } from '../../../src/lib/dev-environment/dev-environment-cli';
 import {
@@ -18,6 +20,7 @@ import {
 	getApplicationInformation,
 	resolveImportPath,
 	readEnvironmentData,
+	getVersionList,
 } from '../../../src/lib/dev-environment/dev-environment-core';
 import * as lando from '../../../src/lib/dev-environment/dev-environment-lando';
 import { searchAndReplace } from '../../../src/lib/search-and-replace';
@@ -27,11 +30,51 @@ import * as xdg from '../../../src/lib/xdg-data';
 jest.mock( '../../../src/lib/api/app' );
 jest.mock( '../../../src/lib/search-and-replace' );
 jest.mock( '../../../src/lib/dev-environment/dev-environment-cli' );
+jest.mock( 'undici', () => {
+	const actual = jest.requireActual( 'undici' );
+	return { ...actual, fetch: jest.fn() };
+} );
 
 describe( 'lib/dev-environment/dev-environment-core', () => {
 	beforeEach( () => {
 		jest.resetAllMocks();
 		jest.restoreAllMocks();
+	} );
+
+	describe( 'getVersionList', () => {
+		let dataPath;
+
+		beforeEach( () => {
+			dataPath = fs.mkdtempSync( path.join( tmpdir(), 'vip-wordpress-versions-' ) );
+			jest.spyOn( xdg, 'xdgData' ).mockReturnValue( dataPath );
+			fetch.mockRejectedValue( new Error( 'Manifest unavailable' ) );
+			jest.spyOn( console, 'log' ).mockImplementation( () => {} );
+		} );
+
+		afterEach( () => {
+			jest.restoreAllMocks();
+			fs.rmSync( dataPath, { recursive: true, force: true } );
+		} );
+
+		it( 'offers WordPress 7.2 and trunk when the manifest and cache are unavailable', async () => {
+			await expect( getVersionList() ).resolves.toEqual( [
+				{ ref: '7.2', tag: '7.2', cacheable: true, locked: true, prerelease: false },
+				{ ref: 'HEAD', tag: 'trunk', cacheable: false, locked: false, prerelease: true },
+			] );
+		} );
+
+		it( 'prefers a stale cached manifest when the refresh fails', async () => {
+			const cacheDirectory = path.join( dataPath, 'vip' );
+			const cacheFile = path.join( cacheDirectory, DEV_ENVIRONMENT_WORDPRESS_CACHE_KEY );
+			const cachedVersions = [
+				{ ref: '7.1.5', tag: '7.1', cacheable: true, locked: true, prerelease: false },
+			];
+			fs.mkdirSync( cacheDirectory );
+			fs.writeFileSync( cacheFile, JSON.stringify( cachedVersions ) );
+			fs.utimesSync( cacheFile, 0, 0 );
+
+			await expect( getVersionList() ).resolves.toEqual( cachedVersions );
+		} );
 	} );
 
 	describe( 'createEnvironment', () => {

@@ -1060,6 +1060,13 @@ export async function getVersionList(): Promise< WordPressTag[] > {
 		debug( err );
 		return [
 			{
+				ref: '7.2',
+				tag: '7.2',
+				cacheable: true,
+				locked: true,
+				prerelease: false,
+			},
+			{
 				ref: 'HEAD',
 				tag: 'trunk',
 				cacheable: false,
