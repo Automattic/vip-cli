@@ -61,10 +61,12 @@ var nodeShortFlags = map[string]map[string]string{
 	// src/bin/vip-slowlogs.ts:199 — format:true in the factory, then limit.
 	"vip-next slowlogs": {"app": "a", "env": "e", "format": "f", "limit": "l"},
 
-	"vip-next app":                 {"format": "f"}, // src/bin/vip-app.js
-	"vip-next app list":            {"format": "f"}, // src/bin/vip-app-list.js
-	"vip-next app deploy":          {"message": "m", "skip-confirmation": "s", "force": "f", "app": "a", "env": "e"},
-	"vip-next app deploy validate": {}, // src/bin/vip-app-deploy-validate.ts
+	"vip-next app":                       {"format": "f"}, // src/bin/vip-app.js
+	"vip-next app deploy-token":          {},
+	"vip-next app deploy-token generate": {"app": "a", "env": "e", "format": "f"},
+	"vip-next app list":                  {"format": "f"}, // src/bin/vip-app-list.js
+	"vip-next app deploy":                {"message": "m", "skip-confirmation": "s", "force": "f", "app": "a", "env": "e", "to": "t"},
+	"vip-next app deploy validate":       {}, // src/bin/vip-app-deploy-validate.ts
 
 	"vip-next config":                 {},
 	"vip-next config envvar":          {},
@@ -130,6 +132,16 @@ var nodeShortFlags = map[string]map[string]string{
 	"vip-next dev-env sync":    {},
 	"vip-next dev-env sync sql": {"app": "a", "env": "e", "slug": "s", "table": "t",
 		"wpcli-command": "w", "config-file": "c", "force": "f"},
+	// Go-only Compose worker testing uses the usual dev-env slug shorthand.
+	"vip-next dev-env edge-workers":          {},
+	"vip-next dev-env edge-workers validate": {"slug": "s", "path": "p"},
+	"vip-next dev-env edge-workers deploy":   {"slug": "s", "path": "p"},
+	"vip-next dev-env edge-workers enable":   {"slug": "s"},
+	"vip-next dev-env edge-workers disable":  {"slug": "s"},
+	"vip-next dev-env edge-workers delete":   {"slug": "s", "force": "f"},
+	"vip-next dev-env edge-workers get":      {"slug": "s"},
+	"vip-next dev-env edge-workers list":     {"slug": "s", "format": "f"},
+
 	"vip-next dev-env envvar":         {},
 	"vip-next dev-env envvar get":     {"slug": "s"},
 	"vip-next dev-env envvar get-all": {"slug": "s", "format": "f"},

@@ -39,9 +39,11 @@ func runCachePurgeURL(cmd *cobra.Command, args []string) error {
 	cfg := GetConfig()
 
 	fromFile, _ := cmd.Flags().GetString("from-file")
-	trackEvent("cache_purge_url_command_execute", map[string]any{
+	props := map[string]any{
+		"app_id": ae.App.ID, "env_id": ae.Env.ID, "command": "vip cache purge-url",
 		"from_file": fromFile != "",
-	})
+	}
+	trackEvent("cache_purge_url_command_execute", props)
 
 	urls := args
 	if fromFile != "" {
@@ -53,7 +55,6 @@ func runCachePurgeURL(cmd *cobra.Command, args []string) error {
 		// what the Go test fixtures + server expectations look like).
 		b, err := os.ReadFile(fromFile)
 		if err != nil {
-			trackEvent("cache_purge_url_command_error", map[string]any{"error": "read_file"})
 			return fmt.Errorf("read %s: %w", fromFile, err)
 		}
 		body := strings.TrimSpace(string(b))
@@ -69,7 +70,7 @@ func runCachePurgeURL(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(urls) == 0 {
-		trackEvent("cache_purge_url_command_error", map[string]any{"error": "No URL provided"})
+		trackConfigError("cache_purge_url_command_error", props, "No URL provided")
 		// Node's exit.withError prints "Error: <msg>" to stderr and exits 1;
 		// returning a non-nil error from RunE lets cobra surface it to stderr
 		// with its own "Error: " prefix, matching the Node wording.
@@ -78,11 +79,11 @@ func runCachePurgeURL(cmd *cobra.Command, args []string) error {
 
 	result, err := cachepurge.Purge(cmd.Context(), cfg.GQLClient, ae.App.ID, ae.Env.ID, urls)
 	if err != nil {
-		trackEvent("cache_purge_url_command_error", map[string]any{"error": err.Error()})
+		trackConfigError("cache_purge_url_command_error", props, err.Error())
 		return fmt.Errorf("Failed to purge URL(s) from page cache: %w", err)
 	}
 
-	trackEvent("cache_purge_url_command_success", nil)
+	trackEvent("cache_purge_url_command_success", props)
 	for _, u := range result {
 		fmt.Fprintf(cmd.OutOrStdout(), "- Purged URL: %s\n", u)
 	}

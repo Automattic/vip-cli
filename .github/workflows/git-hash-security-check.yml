@@ -20,4 +20,4 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Check for short git hashes in package.json
-        uses: Automattic/vip-actions/git-hash-security-check@6bf9fde7ac8acce516488384357e3e6fb28669cf # trunk
+        uses: Automattic/vip-actions/git-hash-security-check@ab67a34cd817b925d1cb7380ec2490e580b0bccd # trunk

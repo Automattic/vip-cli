@@ -230,9 +230,13 @@ export class PhpMyAdminCommand {
 			exit.withError( 'No environment was specified' );
 		}
 
-		if ( ! this.silent ) {
-			const message =
-				'Note: PHPMyAdmin sessions are read-only. If you run a query that writes to DB, it will fail.';
+		if ( ! this.silent && this.env.isK8sResident !== false ) {
+			let message =
+				'Note: phpMyAdmin sessions may be read-only. Queries that write to the database may fail.';
+			if ( this.env.isK8sResident === true ) {
+				message =
+					'Note: phpMyAdmin sessions are read-only. If you run a query that writes to DB, it will fail.';
+			}
 			console.log( chalk.yellow( message ) );
 		}
 
@@ -246,7 +250,7 @@ export class PhpMyAdminCommand {
 			const error = err as Error & {
 				graphQLErrors?: GraphQLFormattedError[];
 			};
-			void this.track( 'error', {
+			await this.track( 'error', {
 				error_type: 'enable_pma',
 				error_message: error.message,
 				stack: error.stack,
@@ -274,7 +278,7 @@ export class PhpMyAdminCommand {
 			const error = err as Error & {
 				graphQLErrors?: GraphQLFormattedError[];
 			};
-			void this.track( 'error', {
+			await this.track( 'error', {
 				error_type: 'generate_pma_url',
 				error_message: error.message,
 				stack: error.stack,

@@ -5,8 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Automattic/vip/internal/version"
 )
 
 func TestTracksClientPostsExpectedForm(t *testing.T) {
@@ -25,7 +28,7 @@ func TestTracksClientPostsExpectedForm(t *testing.T) {
 		UserType:  TracksAnonUserType,
 		UserAgent: "vip-next/test1.0",
 	}
-	if err := c.TrackEvent("whoami_command_execute", map[string]any{"command": "vip whoami"}); err != nil {
+	if err := c.TrackEvent("whoami_command_execute", map[string]any{"command": "vip whoami", "cli_version": "wrong", "cli_runtime": "wrong", "cli_runtime_version": "wrong"}); err != nil {
 		t.Fatalf("TrackEvent: %v", err)
 	}
 	if ua != "vip-next/test1.0" {
@@ -37,6 +40,15 @@ func TestTracksClientPostsExpectedForm(t *testing.T) {
 	}
 	if v.Get("events[0][_en]") != "vip_cli_whoami_command_execute" {
 		t.Errorf("event name = %q, want vip_cli_whoami_command_execute", v.Get("events[0][_en]"))
+	}
+	osName := runtime.GOOS
+	if osName == "windows" {
+		osName = "win32"
+	}
+	for key, want := range map[string]string{"cli_version": version.Version, "cli_runtime": "go", "cli_runtime_version": strings.TrimPrefix(runtime.Version(), "go"), "os_name": osName} {
+		if got := v.Get("events[0][" + key + "]"); got == "" || got != want {
+			t.Errorf("%s=%q want %q", key, got, want)
+		}
 	}
 	if v.Get("events[0][command]") != "vip whoami" {
 		t.Errorf("event prop = %q", v.Get("events[0][command]"))
@@ -79,6 +91,37 @@ func TestTracksClientSendsBinaryKind(t *testing.T) {
 	}
 	if !strings.Contains(body, "cli_binary_kind") {
 		t.Errorf("body missing cli_binary_kind: %s", body)
+	}
+}
+
+// os_arch must use Node's process.arch names so Tracks sees one value per
+// architecture across both runtimes.
+func TestTracksClientSendsNodeArch(t *testing.T) {
+	prev := goarch
+	t.Cleanup(func() { goarch = prev })
+
+	for _, tc := range []struct{ goarch, want string }{
+		{"amd64", "x64"},
+		{"arm64", "arm64"},
+		{"386", "ia32"},
+	} {
+		t.Run(tc.goarch, func(t *testing.T) {
+			goarch = tc.goarch
+			var body string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				body = string(b)
+			}))
+			defer srv.Close()
+			c := &TracksClient{Endpoint: srv.URL, UserID: "u", UserType: "anon", UserAgent: "x"}
+			if err := c.TrackEvent("test", nil); err != nil {
+				t.Fatalf("TrackEvent: %v", err)
+			}
+			v, _ := url.ParseQuery(body)
+			if got := v.Get("events[0][os_arch]"); got != tc.want {
+				t.Errorf("os_arch = %q, want %q; body=%s", got, tc.want, body)
+			}
+		})
 	}
 }
 
@@ -125,5 +168,21 @@ func TestTracksClientPrefersExplicitUserID(t *testing.T) {
 	v, _ := url.ParseQuery(body)
 	if v.Get("commonProps[_ui]") != "explicit" {
 		t.Errorf("commonProps[_ui] = %q, want explicit", v.Get("commonProps[_ui]"))
+	}
+}
+
+func TestLogoutDoesNotUseRevokedCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.PostFormValue("events[0][is_vip]"); got != "false" {
+			t.Errorf("is_vip after logout = %q", got)
+		}
+	}))
+	defer srv.Close()
+	client := TracksClient{Endpoint: srv.URL, IsVIP: func() bool {
+		t.Error("staff lookup used a revoked session")
+		return true
+	}}
+	if err := client.TrackEvent("logout_command_execute", nil); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -23,6 +23,8 @@ const containerUploadsPath = "/wp/wp-content/uploads"
 
 // ImportOptions controls `import sql`.
 type ImportOptions struct {
+	// Track reports validation and replacement phases. Sync uses these to identify the failed stage.
+	Track func(string, map[string]any)
 	// SearchReplace pairs ("from,to"), applied to the SQL before import.
 	SearchReplace []string
 	// InPlace rewrites the source SQL file with the search-replace result
@@ -229,6 +231,7 @@ func ImportSQL(ctx context.Context, slug, file string, o ImportOptions) error {
 			return err
 		}
 		if !approved {
+			searchreplace.TrackCancellation(file, true, o.Track)
 			return nil
 		}
 	}
@@ -298,7 +301,7 @@ func importSQL(ctx context.Context, r importRunner, slug, file string, o ImportO
 	// `wp search-replace` after the import instead (see importMyDumperDump).
 	resolved := file
 	if !isMyDumper && len(o.SearchReplace) > 0 {
-		res, err := searchreplace.RunContext(ctx, file, searchReplacePairs(o.SearchReplace), searchreplace.Options{InPlace: o.InPlace})
+		res, err := searchreplace.RunContext(ctx, file, searchReplacePairs(o.SearchReplace), searchreplace.Options{InPlace: o.InPlace, IsImport: true, Track: o.Track})
 		if err != nil {
 			return err
 		}
@@ -312,7 +315,8 @@ func importSQL(ctx context.Context, r importRunner, slug, file string, o ImportO
 
 	if !o.SkipValidate {
 		if err := validateDevEnvSQL(sqlValidationInput{
-			Path: resolved,
+			Path:  resolved,
+			Track: o.Track,
 			// Node: `${ this.slug }.${ lando.config.domain }` (ts:95).
 			ExpectedDomain:   slug + "." + devEnvDomain(slug),
 			IsMyDumper:       isMyDumper,
@@ -358,7 +362,10 @@ func importMysqldump(ctx context.Context, r importRunner, slug, src string) erro
 		return err
 	}
 	// Run the import via the compose runner (tees output to terminal + log).
-	return r.Compose(ctx, slug, importSQLArgs(dest)...)
+	if err := r.Compose(ctx, slug, importSQLArgs(dest)...); err != nil {
+		return err
+	}
+	return sanitizeImportedCredentials(ctx, r, slug)
 }
 
 // importMyDumperDump handles a MyDumper-format dump: stream the dump into
@@ -376,7 +383,20 @@ func importMyDumperDump(ctx context.Context, r importRunner, slug, file, sourceD
 	if err := importMyDumper(ctx, r, slug, file, sourceDB, o.Quiet); err != nil {
 		return err
 	}
-	return wpSearchReplace(ctx, r, slug, o.SearchReplace, o.Quiet)
+	if err := sanitizeImportedCredentials(ctx, r, slug); err != nil {
+		return err
+	}
+	if len(o.SearchReplace) == 0 {
+		return nil
+	}
+	completed := searchreplace.StartTracking(file, searchreplace.DumpTypeMyDumper, searchreplace.Options{
+		IsImport: true, InPlace: o.InPlace, Track: o.Track,
+	})
+	if err := wpSearchReplace(ctx, r, slug, o.SearchReplace, o.Quiet); err != nil {
+		return err
+	}
+	completed()
+	return nil
 }
 
 // wpSearchReplace runs `wp search-replace <from> <to> --all-tables` for each

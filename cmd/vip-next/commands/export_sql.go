@@ -241,10 +241,11 @@ func runExportSQL(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	trackEvent("export_sql_execute", map[string]any{
+	track := dataCommandTracker(GetConfig(), ae, "export_sql", map[string]any{
 		"generate_backup": generateBackup, "live_backup_copy": liveCopy.UseLiveBackupCopy,
 	})
 
+	track("execute", nil)
 	if output != "" {
 		// Node getAbsolutePath resolves ~ and relative paths (utils).
 		if strings.HasPrefix(output, "~"+string(filepath.Separator)) {
@@ -266,6 +267,7 @@ func runExportSQL(cmd *cobra.Command, args []string) error {
 	envID := ae.Env.ID
 
 	deps := buildExportDeps(cmd, appID, envID, out)
+	deps.OnError = func(kind string) { track("error", map[string]any{"error_type": kind}) }
 
 	savedPath, err := sqlexport.Run(pollCtx, pt, sqlexport.Options{
 		OutputFile:     output,
@@ -288,7 +290,7 @@ func runExportSQL(cmd *cobra.Command, args []string) error {
 	if savedPath != "" {
 		fmt.Fprintf(out, "File saved to %s\n", savedPath)
 	}
-	trackEvent("export_sql_success", nil)
+	track("success", nil)
 	return nil
 }
 

@@ -1,6 +1,7 @@
 package sqlvalidation
 
 import (
+	"encoding/json/v2"
 	"io"
 	"os"
 	"regexp"
@@ -244,13 +245,9 @@ func allChecks() []*Check {
 			Formatter:      FormatterLineNumber,
 			MatchHandler:   handlerLine,
 		},
-		// sql.ts:335-343 — siteHomeUrl
-		//   matcher: `['"](siteurl|home)['"],\\s?['"](.*?)['"]`  (string ->
-		//   dynamic RegExp; no /i flag, so case-sensitive in Node)
-		//   matchHandler: {text: results[1] + ' ' + results[2]}
+		// siteHomeUrl is matched against parsed options INSERT rows.
 		{
 			Key:            "siteHomeUrl",
-			Matcher:        regexp.MustCompile(`['"](siteurl|home)['"],\s?['"](.*?)['"]`),
 			Message:        "Siteurl/home matches",
 			Recommendation: "",
 			Formatter:      FormatterInfo,
@@ -262,10 +259,6 @@ func allChecks() []*Check {
 		// still points at production, which after import leaves the LOCAL
 		// site redirecting to the live site.
 		//
-		//   matcher: `['"](siteurl|home)['"],\\s?['"]([^'"]+)['"]`
-		//   (a STRING matcher -> dynamic RegExp with NO /i flag, so the
-		//   option name is matched case-sensitively — unlike most checks.)
-		//
 		// NOTE Node marks every finding here `warning: true`, which makes
 		// generalCheckFormatter skip `problemsFound += 1` — i.e. Node WARNS
 		// and imports anyway. vip-next treats it as fatal; that severity
@@ -273,17 +266,14 @@ func allChecks() []*Check {
 		// not here.
 		{
 			Key:            CheckSiteHomeURLLando,
-			Matcher:        regexp.MustCompile(`['"](siteurl|home)['"],\s?['"]([^'"]+)['"]`),
 			Message:        "Siteurl/home options not pointing to lando domain",
 			Recommendation: "Use search-replace to change environment's domain",
 			Formatter:      FormatterGeneral,
 			MatchHandler:   handlerSiteHomeURLLando,
 		},
-		// sql.ts:370-380 — engineInnoDB
-		//   /\sENGINE\s?=(?!(\s?InnoDB))/i  — has negative lookahead, NOT
-		//   supported by RE2. Express the same intent with two-step matching:
-		//   match ENGINE= then check the following token is NOT 'InnoDB'.
-		//   See engineInnoDBMatcher below for the override.
+		// sql.ts:385-396 — engineInnoDB
+		//   /^\s*(\)|CREATE TABLE).*\sENGINE\s*=(?!\s*InnoDB)/i  — has negative
+		//   lookahead, NOT supported by RE2. See engineInnoDBMatch below.
 		{
 			Key:     "engineInnoDB",
 			Matcher: nil, // sentinel: dispatch uses engineInnoDBMatch directly
@@ -334,8 +324,8 @@ func handlerSiteHomeURL(_ int, matches []string, _ string) CheckResult {
 }
 
 // httpSchemePrefix / httpSchemePrefixCI port the TWO different regexes Node
-// uses back-to-back on the same value in siteHomeUrlLando's matchHandler
-// (sql.ts:348 and :351): the guard test is case-INsensitive, the strip is
+// uses for URL filtering and in siteHomeUrlLando's matchHandler: the guard is
+// case-insensitive, the strip is
 // case-SENSITIVE. That asymmetry is Node's, and it is load-bearing for the
 // output: `HTTP://EXAMPLE.COM` passes the guard but keeps its scheme through
 // the strip, so the recommendation Node prints (and we print) names
@@ -374,22 +364,22 @@ func handlerSiteHomeURLLando(lineNum int, matches []string, expectedDomain strin
 	}
 }
 
-// engineInnoDBHasMatch checks whether a line should be flagged as
-// non-InnoDB. Replicates Node's /\sENGINE\s?=(?!(\s?InnoDB))/i which uses
-// a negative lookahead RE2 cannot express. We approximate: find every
-// `<space>ENGINE<optional space>=` occurrence and inspect what follows.
-var engineInnoDBPrefix = regexp.MustCompile(`(?i)\sENGINE\s?=`)
+// engineInnoDBMatch checks whether a line should be flagged as non-InnoDB.
+// Replicates Node's /^\s*(\)|CREATE TABLE).*\sENGINE\s*=(?!\s*InnoDB)/i,
+// whose negative lookahead RE2 cannot express: on a table-definition line,
+// flag any ENGINE= whose value does not start with InnoDB. The anchor keeps
+// "engine =" text inside INSERT row data from matching.
+var (
+	engineTableDefinition = regexp.MustCompile(`(?i)^\s*(\)|CREATE TABLE)`)
+	engineValue           = regexp.MustCompile(`(?i)\sENGINE\s*=\s*(\w*)`)
+)
 
 func engineInnoDBMatch(line string) bool {
-	indexes := engineInnoDBPrefix.FindAllStringIndex(line, -1)
-	for _, idx := range indexes {
-		tail := line[idx[1]:]
-		// Node's negative lookahead: NOT followed by (optional space + "InnoDB")
-		trimmed := tail
-		if len(trimmed) > 0 && trimmed[0] == ' ' {
-			trimmed = trimmed[1:]
-		}
-		if !strings.HasPrefix(strings.ToLower(trimmed), "innodb") {
+	if !engineTableDefinition.MatchString(line) {
+		return false
+	}
+	for _, m := range engineValue.FindAllStringSubmatch(line, -1) {
+		if !strings.HasPrefix(strings.ToLower(m[1]), "innodb") {
 			return true
 		}
 	}
@@ -449,6 +439,7 @@ func ValidateWithLineHook(r io.Reader, hook func(line string, lineNum int)) (*Re
 // DEV_ENV_SPECIFIC_CHECKS Node turns on there (dev-env-import-sql.ts:96).
 func ValidateWith(r io.Reader, opts Options, hook func(line string, lineNum int)) (*Result, error) {
 	res := &Result{Checks: newChecks(opts)}
+	var optionsScanner optionsInsertScanner
 
 	err := ScanLines(r, func(line string, lineNum int) error {
 		if hook != nil {
@@ -469,8 +460,15 @@ func ValidateWith(r io.Reader, opts Options, hook func(line string, lineNum int)
 			res.TableNames = append(res.TableNames, name)
 		}
 
+		optionMatches := optionsScanner.scan(line)
 		for _, check := range res.Checks {
 			extraParam := opts.ExtraCheckParams[check.Key]
+			if check.Key == "siteHomeUrl" || check.Key == CheckSiteHomeURLLando {
+				for _, match := range optionMatches {
+					check.Results = append(check.Results, check.MatchHandler(lineNum, match, extraParam))
+				}
+				continue
+			}
 			// engineInnoDB uses a custom matcher because Node's pattern uses
 			// a negative lookahead RE2 can't express directly.
 			if check.Key == "engineInnoDB" {
@@ -507,4 +505,16 @@ func ValidateFileWith(path string, opts Options) (*Result, error) {
 	}
 	defer f.Close()
 	return ValidateWith(f, opts, nil)
+}
+
+// ErrorSummary returns a flat Tracks field containing check counts only.
+// As in postValidation, the problem count precedes duplicate-table detection.
+func (r *Result) ErrorSummary(problems int) string {
+	counts := make(map[string]int, len(r.Checks)+1)
+	counts["problems_found"] = problems
+	for _, check := range r.Checks {
+		counts[check.Key] = len(check.Results)
+	}
+	encoded, _ := json.Marshal(counts, json.Deterministic(true))
+	return string(encoded)
 }

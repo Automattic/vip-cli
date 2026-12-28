@@ -9,6 +9,7 @@ import (
 
 	"github.com/Automattic/vip/internal/devenv/compose"
 	"github.com/Automattic/vip/internal/devenv/paths"
+	"github.com/Automattic/vip/internal/filelock"
 )
 
 // Materialize renders and writes docker-compose.yml, .env, and nginx/extra.conf
@@ -18,6 +19,16 @@ func Materialize(slug string, v compose.View) (string, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "nginx"), 0o755); err != nil {
 		return "", err
 	}
+	unlock, err := filelock.Acquire(filepath.Join(dir, composeLockFile))
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	snapshot, err := currentWorker(dir)
+	if err != nil {
+		return "", err
+	}
+	v.EdgeWorkerDir = snapshot
 	yml, err := compose.RenderCompose(v)
 	if err != nil {
 		return "", err

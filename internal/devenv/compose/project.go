@@ -52,6 +52,9 @@ func BuildProject(v View) *Project {
 		p.Services["demo-app-code"] = demoAppCodeService()
 	}
 
+	if v.EdgeWorkerDir != "" {
+		addEdgeWorker(p, v)
+	}
 	declareVolumes(p, v)
 	return p
 }

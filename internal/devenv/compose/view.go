@@ -45,9 +45,11 @@ type Options struct {
 
 // View is the fully-resolved, pure input the service/label builders consume.
 type View struct {
-	SiteSlug string
-	WPTitle  string
-	Domain   string
+	// EdgeWorkerDir is the relative directory of the selected local worker snapshot.
+	EdgeWorkerDir string
+	SiteSlug      string
+	WPTitle       string
+	Domain        string
 
 	MultisiteEnabled   bool
 	MultisiteSubdomain bool

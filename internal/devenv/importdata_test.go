@@ -140,3 +140,37 @@ func TestSearchReplacePairsFromFlag(t *testing.T) {
 		t.Fatalf("pairs = %v", got)
 	}
 }
+
+func TestImportSQLDeclineTelemetry(t *testing.T) {
+	var events []string
+	err := ImportSQL(t.Context(), "e", writeDump(t), ImportOptions{
+		InPlace: true, SearchReplace: []string{"old,secret"},
+		Confirm: func(string, bool) (bool, error) { return false, nil },
+		Track: func(event string, props map[string]any) {
+			if props["is_import"] != true || props["in_place"] != true || props["sqldump_type"] != "MYSQLDUMP" || len(props) != 3 {
+				t.Errorf("unexpected props: %#v", props)
+			}
+			events = append(events, event)
+		},
+	})
+	if err != nil || strings.Join(events, ",") != "searchreplace_started,search_replace_in_place_cancelled" {
+		t.Fatalf("decline: %v, events: %v", err, events)
+	}
+}
+
+func TestMyDumperSearchReplaceTelemetry(t *testing.T) {
+	seedImportEnv(t)
+	var events []string
+	err := importMyDumperDump(t.Context(), &sanitationRunner{}, "e", writeDump(t), "wordpress", ImportOptions{
+		SearchReplace: []string{"old,new"},
+		Track: func(event string, props map[string]any) {
+			if props["sqldump_type"] != "MYDUMPER" {
+				t.Errorf("unexpected props: %#v", props)
+			}
+			events = append(events, event)
+		},
+	})
+	if err != nil || strings.Join(events, ",") != "searchreplace_started,searchreplace_completed" {
+		t.Fatalf("replacement: %v, events: %v", err, events)
+	}
+}

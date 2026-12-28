@@ -5,6 +5,10 @@ query ResolveAppByName($name: String!) {
       name
       type
       typeId
+      organization {
+        id
+        salesforceId
+      }
       environments {
         id
         appId
@@ -13,6 +17,7 @@ query ResolveAppByName($name: String!) {
         uniqueLabel
         defaultDomain
         isMultisite
+        isK8sResident
       }
     }
   }
@@ -24,6 +29,10 @@ query ResolveAppByID($id: Int!) {
     name
     type
     typeId
+    organization {
+      id
+      salesforceId
+    }
     environments {
       id
       appId
@@ -32,6 +41,7 @@ query ResolveAppByID($id: Int!) {
       uniqueLabel
       defaultDomain
       isMultisite
+      isK8sResident
     }
   }
 }

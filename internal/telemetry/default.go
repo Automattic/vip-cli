@@ -4,11 +4,12 @@ import (
 	"os"
 	"sync"
 
+	"github.com/Automattic/vip/internal/auth"
 	"github.com/Automattic/vip/internal/keychain"
 	"github.com/Automattic/vip/internal/version"
 )
 
-// NewDefault constructs a Tracker wired with Tracks + Pendo clients and the
+// NewDefault constructs a Tracker wired with the Tracks client and the
 // keychain-backed UUID store. Returns nil if construction fails — callers
 // should check.
 //
@@ -27,39 +28,36 @@ func NewDefault() *Tracker {
 	if host == "" {
 		host = "https://api.wpvip.com"
 	}
-	k := keychain.New(host)
-	uuidStore := &UUIDStore{Keychain: k}
+	var uuidStore *UUIDStore
+	if !auth.EnvironmentTokenConfigured() {
+		uuidStore = &UUIDStore{Keychain: keychain.New(host)}
+	}
 
-	// Lazy UUID resolution — do NOT touch keychain at construction.
-	// First event emission will trigger the lookup (at most once).
+	// Environment sessions have no persistent credential or analytics identity.
+	// Give each process a stable UUID without consulting the keychain.
 	var once sync.Once
 	var cachedUUID string
 	getUUID := func() string {
-		once.Do(func() { cachedUUID, _ = uuidStore.Get() })
+		once.Do(func() {
+			if uuidStore == nil {
+				cachedUUID, _ = newRandomUUID()
+			} else {
+				cachedUUID, _ = uuidStore.Get()
+			}
+		})
 		return cachedUUID
 	}
 
 	// Follow the ldflags-injected build version (Makefile -X
 	// …/internal/version.Version). This was hardcoded to the literal
-	// "vip-next/dev", so every released build reported itself to Tracks and
-	// Pendo as a dev build and tagging a release silently changed nothing.
-	userAgent := "vip-next/" + version.Version
+	// "vip-next/dev", so every released build reported itself to Tracks as a
+	// dev build and tagging a release silently changed nothing.
 	return &Tracker{
-		Clients: []Client{
-			&TracksClient{
-				Endpoint:  TracksEndpoint,
-				GetUserID: getUUID,
-				UserType:  TracksAnonUserType,
-				UserAgent: userAgent,
-			},
-			&PendoClient{
-				// Node prefixes API_HOST (src/lib/api/http.ts); a staging or
-				// local run must not post into production analytics.
-				Endpoint:    PendoEndpointFor(host),
-				GetUserID:   getUUID,
-				UserAgent:   userAgent,
-				EventPrefix: TracksEventPrefix,
-			},
+		Client: &TracksClient{
+			Endpoint:  TracksEndpoint,
+			GetUserID: getUUID,
+			UserType:  TracksUserType,
+			UserAgent: "vip-next/" + version.Version,
 		},
 		UUIDStore: uuidStore,
 		Disabled:  false,

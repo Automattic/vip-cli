@@ -8,6 +8,8 @@ import {
 	validateTarFile,
 } from '../../src/lib/validations/custom-deploy';
 
+jest.mock( '../../src/lib/tracker', () => ( { trackEventWithEnv: jest.fn() } ) );
+
 jest.mock( '../../src/lib/client-file-uploader', () => ( {
 	...jest.requireActual( '../../src/lib/client-file-uploader' ),
 	getFileMeta: jest
@@ -103,9 +105,9 @@ describe( 'vip-app-deploy-validate', () => {
 			jest.clearAllMocks();
 		} );
 
-		it( 'should call expected functions (zip)', async () => {
-			const args = [ '/vip/skeleton.zip' ];
-			getFileMeta.mockResolvedValue( { fileName: '/vip/skeleton.zip', basename: 'skeleton.zip' } );
+		it.each( [ 'skeleton.zip', 'skeleton.ZIP' ] )( 'validates %s as a ZIP', async basename => {
+			const args = [ `/vip/${ basename }` ];
+			getFileMeta.mockResolvedValue( { fileName: args[ 0 ], basename } );
 
 			await appDeployValidateCmd( args, opts );
 			expect( validateFile ).toHaveBeenCalledTimes( 1 );

@@ -20,7 +20,7 @@ We [use](https://github.com/Automattic/vip-cli/blob/trunk/.github/workflows/ci.y
 
 ### Unit tests
 
-Unit tests in [\_\_tests\_\_](https://github.com/Automattic/vip-cli/tree/trunk/__tests__) are [run](https://github.com/Automattic/vip-cli/blob/trunk/.github/workflows/ci.yml). They are powered by [Jest](https://facebook.github.io/jest/) and report any failures, along with test coverage.
+Unit tests in [\_\_tests\_\_](https://github.com/Automattic/vip-cli/tree/trunk/__tests__) are [run](https://github.com/Automattic/vip-cli/blob/trunk/.github/workflows/ci.yml). They are powered by [Jest](https://jestjs.io/) and report any failures, along with test coverage.
 
 #### Adding new unit tests
 
@@ -32,11 +32,11 @@ E2E test are [run](https://github.com/Automattic/vip-cli/blob/trunk/.github/work
 
 ### Windows tests
 
-We run the above unit and E2E tests [on Windows as well](https://github.com/Automattic/vip-cli/blob/trunk/.github./workflows/windows-tests.yml).
+We run the above unit and E2E tests [on Windows as well](https://github.com/Automattic/vip-cli/blob/trunk/.github/workflows/windows-tests.yml).
 
 ### CodeQL analysis
 
-CodeQL analysis is [started automatically](https://github.com/Automattic/vip-cli/blob/trunk/.github/workflows/codeql-analysis.yml).
+CodeQL analysis is [started automatically](https://github.com/Automattic/vip-cli/blob/trunk/.github/workflows/codeql.yml).
 
 ## Manual testing
 

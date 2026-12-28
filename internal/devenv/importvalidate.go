@@ -135,6 +135,7 @@ func tierOf(key string) tier {
 
 // sqlValidationInput is everything the dev-env SQL validation needs.
 type sqlValidationInput struct {
+	Track func(string, map[string]any)
 	// Path is the file that will actually be imported — i.e. AFTER any
 	// file-level search-replace, matching Node's `resolvedPath`.
 	Path string
@@ -195,6 +196,9 @@ func validateDevEnvSQL(in sqlValidationInput, out io.Writer) error {
 		return err
 	}
 
+	if in.Track != nil {
+		in.Track("import_validate_sql_command_execute", map[string]any{"is_import": false})
+	}
 	var fatals, warnings []finding
 	var infos []string
 	problems := 0
@@ -226,6 +230,7 @@ func validateDevEnvSQL(in sqlValidationInput, out io.Writer) error {
 	}
 
 	// postValidation's duplicate-table scan (sql.ts:442-456).
+	problemsBeforeDuplicates := problems
 	if dups := duplicateTableNames(res.TableNames); len(dups) > 0 {
 		add(tierKeyDuplicateTables, []finding{{
 			Message:        "Duplicate table names were found: " + strings.Join(dups, ","),
@@ -250,6 +255,9 @@ func validateDevEnvSQL(in sqlValidationInput, out io.Writer) error {
 	}
 
 	if problems > 0 {
+		if in.Track != nil {
+			in.Track("import_validate_sql_command_failure", map[string]any{"is_import": false, "error": res.ErrorSummary(problemsBeforeDuplicates)})
+		}
 		return fmt.Errorf("%s\n%s\n\nIf you are confident that the file does not contain unsupported statements, you can retry the command with the %s option.",
 			strings.Join(renderFindings(errorLabel, fatals), "\n"),
 			color.New(color.FgRed, color.Bold).Sprint(
@@ -257,6 +265,9 @@ func validateDevEnvSQL(in sqlValidationInput, out io.Writer) error {
 			color.YellowString("--skip-validate"))
 	}
 
+	if in.Track != nil {
+		in.Track("import_validate_sql_command_success", map[string]any{"is_import": false})
+	}
 	if !in.Quiet && len(infos) > 0 {
 		fmt.Fprintln(out, strings.Join(infos, "\n"))
 		fmt.Fprintln(out)

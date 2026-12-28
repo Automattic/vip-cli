@@ -126,12 +126,14 @@ func WithRequireConfirm(cmd *cobra.Command, message string, payload ...ConfirmPa
 			// Prompt the user.
 			confirmed, err := confirmPrompt(c, message, false)
 			if err == ErrNonInteractive || (!confirmed && err == nil) {
+				Track(c, "command_confirm_cancel", "")
 				fmt.Fprintln(c.OutOrStdout(), "Command cancelled")
 				return nil
 			}
 			if err != nil {
 				return err
 			}
+			Track(c, "command_confirm_success", "")
 			return next(c, args)
 		}
 	}

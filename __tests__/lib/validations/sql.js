@@ -3,8 +3,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { validate } from '../../../src/lib/validations/sql';
-
 const debug = debugLib( '@automattic/vip:__tests__:validations:sql' );
 
 // Mock console.log()
@@ -14,13 +12,33 @@ global.console = {
 	error: message => ( output += message + '\n' ),
 };
 jest.spyOn( global.console, 'log' );
+jest.spyOn( global.console, 'error' );
 
 const mockExit = jest.spyOn( process, 'exit' ).mockImplementation( () => {} );
 const ERROR_CODE = 1;
 
+function resetObservations() {
+	output = '';
+	mockExit.mockReset().mockImplementation( () => {} );
+	console.log.mockClear();
+	console.error.mockClear();
+}
+
 jest.mock( '../../../src/lib/tracker', () => ( {
 	trackEvent: jest.fn().mockResolvedValue( [] ),
 } ) );
+jest.mock( '@wwa/single-line-log', () => ( { stdout: jest.fn() } ) );
+
+let trackEvent;
+function freshValidate() {
+	let validate;
+	jest.isolateModules( () => {
+		( { validate } = require( '../../../src/lib/validations/sql' ) );
+		( { trackEvent } = require( '../../../src/lib/tracker' ) );
+	} );
+	return validate;
+}
+
 describe( 'lib/validations/sql', () => {
 	describe( 'it validates SQL for dev-env without false-positive USE statements', () => {
 		let tempDir;
@@ -50,15 +68,9 @@ describe( 'lib/validations/sql', () => {
 
 			await writeFile( sqlFilePath, sqlBytes );
 
-			output = '';
-			mockExit.mockClear();
+			resetObservations();
 
-			let isolatedValidate;
-			jest.isolateModules( () => {
-				( { validate: isolatedValidate } = require( '../../../src/lib/validations/sql' ) );
-			} );
-
-			await isolatedValidate( sqlFilePath, {
+			await freshValidate()( sqlFilePath, {
 				isImport: false,
 				skipChecks: [],
 				extraCheckParams: { siteHomeUrlLando: 'test.domain' },
@@ -80,8 +92,8 @@ describe( 'lib/validations/sql', () => {
 
 	describe( 'it fails when the SQL has (using bad-sql-dump.sql)', () => {
 		beforeAll( async () => {
+			resetObservations();
 			try {
-				output = '';
 				const badSqlDumpPath = path.join(
 					process.cwd(),
 					'__fixtures__',
@@ -89,11 +101,17 @@ describe( 'lib/validations/sql', () => {
 					'bad-sql-dump.sql'
 				);
 				// const duplicateCreateTableSqlDumpPath = path.join( process.cwd(), '__fixtures__', 'validations', 'bad-sql-duplicate-tables.sql' );
-				await validate( badSqlDumpPath );
+				await freshValidate()( badSqlDumpPath );
 			} catch ( err ) {
 				debug( 'Error:', err.toString() );
 			}
 			debug( 'output', output );
+		} );
+		it( 'serializes the check counts for the Tracks form', () => {
+			const failure = trackEvent.mock.calls.find(
+				( [ name ] ) => name === 'import_validate_sql_command_failure'
+			);
+			expect( JSON.parse( failure[ 1 ].error ).problems_found ).toBeGreaterThan( 0 );
 		} );
 		it( 'an error, and exits with code 1', () => {
 			expect( mockExit ).toHaveBeenCalledWith( ERROR_CODE );
@@ -117,7 +135,7 @@ describe( 'lib/validations/sql', () => {
 			expect( output ).toContain( 'CREATE TABLE was not found' );
 		} );
 		it( 'instances of ENGINE != InnoDB', () => {
-			expect( output ).toContain( 'ENGINE != InnoDB on line(s) 14' );
+			expect( output ).toContain( 'ENGINE != InnoDB on line(s) 14.' );
 		} );
 		it( 'use statement should be ok', () => {
 			expect( output ).not.toContain(
@@ -133,15 +151,15 @@ describe( 'lib/validations/sql', () => {
 	} );
 	describe( 'it fails when the SQL has (using bad-sql-duplicate-tables.sql)', () => {
 		beforeAll( async () => {
+			resetObservations();
 			try {
-				output = '';
 				const duplicateCreateTableSqlDumpPath = path.join(
 					process.cwd(),
 					'__fixtures__',
 					'validations',
 					'bad-sql-duplicate-tables.sql'
 				);
-				await validate( duplicateCreateTableSqlDumpPath );
+				await freshValidate()( duplicateCreateTableSqlDumpPath );
 			} catch ( err ) {
 				debug( 'Error:', err.toString() );
 			}
@@ -153,15 +171,15 @@ describe( 'lib/validations/sql', () => {
 	} );
 	describe( 'it fails when the SQL for dev-env has (using bad-sql-dev-env.sql)', () => {
 		beforeAll( async () => {
+			resetObservations();
 			try {
-				output = '';
 				const sqlFileDumpPath = path.join(
 					process.cwd(),
 					'__fixtures__',
 					'validations',
 					'bad-sql-dev-env.sql'
 				);
-				await validate( sqlFileDumpPath, {
+				await freshValidate()( sqlFileDumpPath, {
 					isImport: false,
 					skipChecks: [],
 					extraCheckParams: { siteHomeUrlLando: 'test.domain' },
@@ -186,10 +204,149 @@ describe( 'lib/validations/sql', () => {
 				'Use \'--search-replace="home,test.domain"\' switch to replace the domain'
 			);
 		} );
+		it( 'should not suggest to replace home strings from non-options tables', () => {
+			expect( output ).not.toContain(
+				'Use \'--search-replace="unrelated-table.example,test.domain"\' switch to replace the domain'
+			);
+		} );
+		it( 'should not suggest replacements for unrelated options rows containing quoted home URL text', () => {
+			expect( output ).not.toContain(
+				'Use \'--search-replace="embedded.example,test.domain"\' switch to replace the domain'
+			);
+		} );
+		it( 'should suggest replacements for option rows inserted with supported statement variants', () => {
+			expect( output ).toContain(
+				'Use \'--search-replace="quoted-schema.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="quoted-comment-marker.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="after-unrelated-multiline.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain( 'embedded-multiline.example' );
+			expect( output ).toContain(
+				'Use \'--search-replace="after-multiline-quote.example/#fragment,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain( 'trailing-clause.example' );
+			expect( output ).toContain(
+				'Use \'--search-replace="escaped-quote.example/#fragment,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="after-semicolon.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="full-order.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="singular-default.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="singular-explicit.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="split-header.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="replace.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="ignore.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="qualified.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="network.example,test.domain"\' switch to replace the domain'
+			);
+		} );
+		it( 'should suggest replacements for explicit option column lists split across multiple lines', () => {
+			expect( output ).toContain(
+				'Use \'--search-replace="multi-line-columns.example,test.domain"\' switch to replace the domain'
+			);
+		} );
+		it( 'should pair option values by explicit column name instead of fixed position', () => {
+			expect( output ).toContain(
+				'Use \'--search-replace="reordered.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain(
+				'Use \'--search-replace="unpaired-neighbor.example,test.domain"\' switch to replace the domain'
+			);
+		} );
+		it( 'should suggest replacements for option tuples split across multiple lines', () => {
+			expect( output ).toContain(
+				'Use \'--search-replace="multi-line-tuple.example,test.domain"\' switch to replace the domain'
+			);
+		} );
+		it( 'should not suggest replacements from comment-shaped option rows', () => {
+			expect( output ).not.toContain(
+				'Use \'--search-replace="dash-comment.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain(
+				'Use \'--search-replace="hash-comment.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain(
+				'Use \'--search-replace="block-comment.example,test.domain"\' switch to replace the domain'
+			);
+		} );
+		it( 'should not suggest replacements from trailing inline comment option rows', () => {
+			expect( output ).not.toContain(
+				'Use \'--search-replace="dash-inline-comment.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain(
+				'Use \'--search-replace="hash-inline-comment.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain(
+				'Use \'--search-replace="block-inline-comment.example,test.domain"\' switch to replace the domain'
+			);
+		} );
+		it( 'should not suggest replacements from multiline block comment option rows', () => {
+			expect( output ).not.toContain(
+				'Use \'--search-replace="non-options-comment.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain(
+				'Use \'--search-replace="top-level-commented-insert.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="after-top-level-block.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain(
+				'Use \'--search-replace="commented-insert.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain(
+				'Use \'--search-replace="multiline-block-comment.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).not.toContain(
+				'Use \'--search-replace="multiline-block-home-comment.example,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="after-multiline-block.example,test.domain"\' switch to replace the domain'
+			);
+		} );
+		it( 'should preserve comment markers inside quoted option values', () => {
+			expect( output ).toContain(
+				'Use \'--search-replace="quoted-dash.example/path--kept,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="quoted-hash.example/path#kept,test.domain"\' switch to replace the domain'
+			);
+			expect( output ).toContain(
+				'Use \'--search-replace="quoted-block.example/path/*kept*/,test.domain"\' switch to replace the domain'
+			);
+		} );
+		it( 'should not suggest replacements for non-numeric pseudo-options tables', () => {
+			expect( output ).not.toContain(
+				'Use \'--search-replace="pseudo.example,test.domain"\' switch to replace the domain'
+			);
+		} );
 	} );
 
 	describe( 'it fails when the import file is compressed', () => {
 		it( '.zip', async () => {
+			resetObservations();
+			mockExit.mockImplementationOnce( () => {
+				throw new Error( 'exit' );
+			} );
 			const compressedFilePath = path.join(
 				process.cwd(),
 				'__fixtures__',
@@ -197,8 +354,32 @@ describe( 'lib/validations/sql', () => {
 				'empty.zip'
 			);
 
-			await validate( compressedFilePath );
+			await expect( freshValidate()( compressedFilePath ) ).rejects.toThrow( 'exit' );
 			expect( mockExit ).toHaveBeenCalledWith( ERROR_CODE );
+			expect( output ).toContain( 'Compressed files cannot be validated.' );
+			expect( output ).not.toContain( 'SQL Error' );
 		} );
+	} );
+
+	it( 'validates a clean fixture after an invalid one with fresh state', async () => {
+		const dir = await mkdtemp( path.join( os.tmpdir(), 'vip-sql-fresh-' ) );
+		try {
+			const valid = path.join( dir, 'valid.sql' );
+			await writeFile(
+				valid,
+				'DROP TABLE IF EXISTS `wp_posts`;\nCREATE TABLE `wp_posts` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB;\n'
+			);
+			resetObservations();
+			await freshValidate()(
+				path.join( process.cwd(), '__fixtures__', 'validations', 'bad-sql-dump.sql' )
+			);
+			expect( mockExit ).toHaveBeenCalledWith( ERROR_CODE );
+			resetObservations();
+			await freshValidate()( valid );
+			expect( mockExit ).not.toHaveBeenCalled();
+			expect( output ).not.toContain( 'TRIGGER statement on line(s) 16' );
+		} finally {
+			await rm( dir, { recursive: true, force: true } );
+		}
 	} );
 } );

@@ -72,19 +72,18 @@ command( {
 		}
 		const cmd = new DevEnvImportSQLCommand( fileName, opt, slug );
 		const dumpDetails = await getSqlDumpDetails( fileName );
-		const trackingInfo = getEnvTrackingInfo( cmd.slug );
-		const trackerFn = makeCommandTracker( 'dev_env_import_sql', {
-			...trackingInfo,
+		const trackingInfo = {
+			...getEnvTrackingInfo( cmd.slug ),
 			sqldump_type: dumpDetails.type,
-		} );
+		};
+		const trackerFn = makeCommandTracker( 'dev_env_import_sql', trackingInfo );
 		await trackerFn( 'execute' );
 
 		try {
 			await cmd.run();
 			await trackerFn( 'success' );
 		} catch ( error ) {
-			await handleCLIException( error );
-			await trackerFn( 'error', { message: error.message, stack: error.stack } );
+			await handleCLIException( error, 'dev_env_import_sql_command_error', trackingInfo );
 			process.exitCode = 1;
 		}
 	} );

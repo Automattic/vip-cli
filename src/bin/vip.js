@@ -6,10 +6,12 @@ import chalk from 'chalk';
 import debugLib from 'debug';
 import { prompt } from 'enquirer';
 
+import { resetFeatureFlagsCache } from '../lib/api/feature-flags';
 import command, { containsAppEnvArgument } from '../lib/cli/command';
 import config from '../lib/cli/config';
+import * as exit from '../lib/cli/exit';
 import tokenCache from '../lib/rechallenge/token-cache';
-import Token from '../lib/token';
+import Token, { EnvTokenError, ENV_TOKEN_NAME } from '../lib/token';
 import { aliasUser, trackEvent } from '../lib/tracker';
 
 const debug = debugLib( '@automattic/vip:bin:vip' );
@@ -97,9 +99,13 @@ async function runLoginFlow() {
 
 	const { default: open } = await import( 'open' );
 
-	open( tokenURL, { wait: false } );
-
-	await trackEvent( 'login_command_browser_opened' );
+	try {
+		await open( tokenURL, { wait: false } );
+		await trackEvent( 'login_command_browser_opened' );
+	} catch {
+		// The URL is already displayed. Keep accepting a manually retrieved token.
+		await trackEvent( 'login_command_browser_error', { error: 'Browser launch failed' } );
+	}
 
 	const { token: tokenInput } = await prompt( {
 		type: 'password',
@@ -149,6 +155,7 @@ async function runLoginFlow() {
 	await tokenCache.clearAll();
 
 	// De-anonymize user for tracking
+	resetFeatureFlagsCache();
 	await aliasUser( token.id );
 
 	await trackEvent( 'login_command_token_submit_success' );
@@ -157,8 +164,6 @@ async function runLoginFlow() {
 }
 
 const rootCmd = async function () {
-	let token = await Token.get();
-
 	const isHelpCommand = doesArgvHaveAtLeastOneParam( process.argv, [ 'help', '-h', '--help' ] );
 	const isVersionCommand = doesArgvHaveAtLeastOneParam( process.argv, [ '-v', '--version' ] );
 	const isLogoutCommand = doesArgvHaveAtLeastOneParam( process.argv, [ 'logout' ] );
@@ -171,15 +176,32 @@ const rootCmd = async function () {
 
 	debug( 'Argv:', process.argv );
 
-	if (
+	if ( isLoginCommand && Token.isEnvironmentSet() ) {
+		exit.withError(
+			`${ ENV_TOKEN_NAME } is active. Unset it before using \`vip login\` to store a different token.`
+		);
+	}
+
+	const skipsLogin =
 		! isLoginCommand &&
 		( isLogoutCommand ||
 			isHelpCommand ||
 			isVersionCommand ||
 			isDevEnvCommandWithoutEnv ||
-			token?.valid() ||
-			isCustomDeployCmdWithKey )
-	) {
+			isCustomDeployCmdWithKey );
+	let token;
+	if ( ! skipsLogin ) {
+		try {
+			token = await Token.get();
+		} catch ( err ) {
+			if ( err instanceof EnvTokenError ) {
+				exit.withError( err.message );
+			}
+			throw err;
+		}
+	}
+
+	if ( skipsLogin || ( ! isLoginCommand && token?.valid() ) ) {
 		await runCmd();
 	} else {
 		token = await runLoginFlow();

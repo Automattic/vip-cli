@@ -132,7 +132,7 @@ export const searchAndReplace = async (
 	} );
 
 	const startTime = process.hrtime();
-	const fileSize = getFileSize( fileName );
+	const fileSize = await getFileSize( fileName );
 
 	// if we don't have any pairs to replace with, return the input file
 	if ( ! pairs.length ) {
@@ -197,7 +197,7 @@ export const searchAndReplace = async (
 	}
 
 	const endTime = process.hrtime( startTime );
-	const end = endTime[ 1 ] / 1000000; // time in ms
+	const end = endTime[ 0 ] * 1000 + endTime[ 1 ] / 1000000; // time in ms
 
 	await trackEvent( 'searchreplace_completed', {
 		time_to_run: end,

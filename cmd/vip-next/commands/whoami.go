@@ -27,6 +27,9 @@ type Config struct {
 	// handlers should attach to gql.Client instances. Wired by main.go.
 	// Per the M3 contract: error → rechallenge → retry → transport.
 	Middleware []gql.Middleware
+	// HTTPClient is the raw GraphQL PAT client, with the same auth guards as
+	// GQLClient, including deferred auth errors for bypassed invocations.
+	HTTPClient gql.Doer
 
 	// M4 additions:
 	// GQLClient is the genqlient client wrapped around the same middleware
@@ -64,7 +67,7 @@ type WhoamiDeps struct {
 	Context context.Context
 	APIHost string
 	Token   string
-	Client  *gql.Client
+	Client  gql.Doer
 	Stdout  io.Writer
 }
 
@@ -143,12 +146,20 @@ func NewWhoamiCmd() *cobra.Command {
 			if host == "" {
 				host = defaultAPIHost()
 			}
-			return RunWhoami(WhoamiDeps{
+			trackEvent("whoami_command_execute", map[string]any{"command": "vip whoami"})
+			err := RunWhoami(WhoamiDeps{
 				Context: cmd.Context(),
 				APIHost: host,
 				Token:   pkgConfig.Token,
+				Client:  pkgConfig.HTTPClient,
 				Stdout:  cmd.OutOrStdout(),
 			})
+			if err != nil {
+				trackEvent("whoami_command_error", map[string]any{"command": "vip whoami", "error": telemetry.ScrubErrorText(err.Error())})
+				return err
+			}
+			trackEvent("whoami_command_success", map[string]any{"command": "vip whoami"})
+			return nil
 		},
 	}
 }

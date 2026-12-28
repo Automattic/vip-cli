@@ -41,7 +41,7 @@ func ImportSQLCmd() *cobra.Command {
 		Long: "Import a local or remote SQL database file into a VIP Platform environment. " +
 			"Local files are validated and uploaded; remote files are fetched by the platform. " +
 			"The command polls the import status until completion.",
-		Args: cobra.ExactArgs(1),
+		Args: appctx.PositionalArgs(1, 1),
 	}
 
 	// Flags — Node .option() registrations, vip-import-sql.js:546-575.
@@ -186,6 +186,7 @@ func fetchImportEnvInfo(ctx context.Context, client graphql.Client, appID, envID
 func isMultiSiteInSiteMeta(ctx context.Context, client graphql.Client, appID, envID int64) (bool, error) {
 	resp, err := gql.AppMultiSiteCheck(ctx, client, &appID, &envID)
 	if err != nil {
+		fileTracker(appID, envID)("import_sql_command_error", map[string]any{"error_type": "GraphQL-MultiSite-Check-failed"})
 		// Node: exit.withError(`StartImport call failed: ${GraphQlError}`)
 		// — is-multi-site.ts:56 (message is a Node copy/paste bug; kept).
 		return false, fmt.Errorf("StartImport call failed: %s", err)
@@ -205,6 +206,7 @@ func isMultiSiteInSiteMeta(ctx context.Context, client graphql.Client, appID, en
 func isMultisitePrimaryDomainMapped(ctx context.Context, client graphql.Client, appID, envID int64, primaryDomain string) (bool, error) {
 	resp, err := gql.AppMappedDomains(ctx, client, &appID, &envID)
 	if err != nil {
+		fileTracker(appID, envID)("import_sql_command_error", map[string]any{"error_type": "GraphQL-MappedDomain-Check-failed"})
 		// Node: same copy/paste "StartImport call failed" message
 		// (is-multisite-domain-mapped.ts:111).
 		return false, fmt.Errorf("StartImport call failed: %s", err)
@@ -227,6 +229,7 @@ func isMultisitePrimaryDomainMapped(ctx context.Context, client graphql.Client, 
 // gateInput carries everything importSQLGates needs; limits are
 // injectable so tests don't need 10GB fixtures.
 type gateInput struct {
+	Target            *appctx.AppEnv
 	FileNameOrURL     string
 	IsURL             bool
 	Md5               string
@@ -241,6 +244,7 @@ type gateInput struct {
 // importSQLGates ports gates (vip-import-sql.js:154). Every error string
 // is verbatim Node.
 func importSQLGates(g gateInput) error {
+	track := importTracker(g.Target)
 	if g.SizeLimit == 0 {
 		g.SizeLimit = siteimport.SQLImportFileSizeLimit
 	}
@@ -249,7 +253,7 @@ func importSQLGates(g gateInput) error {
 	}
 
 	if g.Md5 != "" && !isValidMd5(g.Md5) {
-		trackEvent("import_sql_command_error", map[string]any{"error_type": "invalid-md5"})
+		track("import_sql_command_error", map[string]any{"error_type": "invalid-md5"})
 		return errors.New("The provided MD5 hash is invalid. It should be a 32-character hexadecimal string.")
 	}
 	if !g.IsURL && g.Md5 != "" {
@@ -264,36 +268,36 @@ func importSQLGates(g gateInput) error {
 			// file errors before any filename validation. Node surfaces a
 			// raw ENOENT; we use the gate's own unreadable wording since
 			// the raw errno text is platform-specific anyway.
-			trackEvent("import_sql_command_error", map[string]any{"error_type": "sqlfile-unreadable"})
+			track("import_sql_command_error", map[string]any{"error_type": "sqlfile-unreadable"})
 			return fmt.Errorf("File '%s' does not exist or is not readable.", fileName)
 		}
 
 		if err := sqlvalidation.ValidateFilename(meta.BaseName); err != nil {
-			trackEvent("import_sql_command_error", map[string]any{"error_type": "invalid-filename"})
+			track("import_sql_command_error", map[string]any{"error_type": "invalid-filename"})
 			return err
 		}
 		if err := sqlvalidation.ValidateImportFileExtension(fileName); err != nil {
-			trackEvent("import_sql_command_error", map[string]any{"error_type": "invalid-extension"})
+			track("import_sql_command_error", map[string]any{"error_type": "invalid-extension"})
 			return err
 		}
 
 		fi, statErr := os.Stat(fileName)
 		if statErr != nil {
-			trackEvent("import_sql_command_error", map[string]any{"error_type": "sqlfile-unreadable"})
+			track("import_sql_command_error", map[string]any{"error_type": "sqlfile-unreadable"})
 			return fmt.Errorf("File '%s' does not exist or is not readable.", fileName)
 		}
 		if fi.IsDir() {
-			trackEvent("import_sql_command_error", map[string]any{"error_type": "sqlfile-notfile"})
+			track("import_sql_command_error", map[string]any{"error_type": "sqlfile-notfile"})
 			return fmt.Errorf("Path '%s' is not a file.", fileName)
 		}
 		if f, err := os.Open(fileName); err != nil { // #nosec G304 -- access check, Node checkFileAccess
-			trackEvent("import_sql_command_error", map[string]any{"error_type": "sqlfile-unreadable"})
+			track("import_sql_command_error", map[string]any{"error_type": "sqlfile-unreadable"})
 			return fmt.Errorf("File '%s' does not exist or is not readable.", fileName)
 		} else {
 			f.Close()
 		}
 		if fi.Size() == 0 {
-			trackEvent("import_sql_command_error", map[string]any{"error_type": "sqlfile-empty"})
+			track("import_sql_command_error", map[string]any{"error_type": "sqlfile-empty"})
 			return fmt.Errorf("File '%s' is empty.", fileName)
 		}
 
@@ -302,7 +306,7 @@ func importSQLGates(g gateInput) error {
 			maxFileSize = g.SizeLimitLaunched
 		}
 		if fi.Size() > maxFileSize {
-			trackEvent("import_sql_command_error", map[string]any{
+			track("import_sql_command_error", map[string]any{
 				"error_type": "sqlfile-toobig", "file_size": fi.Size(), "launched": g.Launched,
 			})
 			launchedNote := ""
@@ -318,20 +322,20 @@ func importSQLGates(g gateInput) error {
 	// always true) — no Go branch needed.
 
 	if !siteimport.IsSupportedApp(g.AppTypeID) {
-		trackEvent("import_sql_command_error", map[string]any{"error_type": "unsupported-app"})
+		track("import_sql_command_error", map[string]any{"error_type": "unsupported-app"})
 		return errors.New("The type of application you specified does not currently support SQL imports.")
 	}
 
 	if g.Info == nil || !g.Info.HasImportStatus {
-		trackEvent("import_sql_command_error", map[string]any{"error_type": "empty-import-status"})
+		track("import_sql_command_error", map[string]any{"error_type": "empty-import-status"})
 		return errors.New("Could not determine the import status for this environment. Check the app/environment and if the problem persists, contact support for assistance.")
 	}
 	if g.Info.ImportInProgress {
-		trackEvent("import_sql_command_error", map[string]any{"error_type": "existing-import"})
+		track("import_sql_command_error", map[string]any{"error_type": "existing-import"})
 		return errors.New("There is already an import in progress.\n\nYou can view the status with command:\n    vip import sql status")
 	}
 	if g.Info.DbOperationInProgress {
-		trackEvent("import_sql_command_error", map[string]any{"error_type": "existing-dbop"})
+		track("import_sql_command_error", map[string]any{"error_type": "existing-dbop"})
 		return errors.New("There is already a database operation in progress. Please try again later.")
 	}
 	return nil
@@ -342,6 +346,7 @@ func importSQLGates(g gateInput) error {
 // (multisite) checks, returning the captured table names. The "Reading
 // line N " ticker (sql.ts:533) prints every 500 lines.
 func validateAndGetTableNames(cmd *cobra.Command, client graphql.Client, appID, envID int64, fileName string, skipValidate bool, searchReplace []string, isMultiSite bool) ([]string, error) {
+	track := fileTracker(appID, envID)
 	out := cmd.OutOrStdout()
 	if skipValidate {
 		debuglog.Printf(cmd.Context(), "@automattic/vip:bin:vip-import-sql", "Validation was skipped. No playbook information will be displayed.")
@@ -377,19 +382,22 @@ func validateAndGetTableNames(cmd *cobra.Command, client graphql.Client, appID, 
 
 	// Static-validation report (import mode): problems throw with the
 	// joined error output + --skip-validate advice (vip-import-sql.js:436).
-	if msg, problems := buildImportValidationError(res); problems > 0 {
+	trackEvent("import_validate_sql_command_execute", map[string]any{"is_import": true})
+	if msg, problems, beforeDuplicates := buildImportValidationError(res); problems > 0 {
+		trackEvent("import_validate_sql_command_failure", map[string]any{"is_import": true, "error": res.ErrorSummary(beforeDuplicates)})
 		fmt.Fprintln(out, "")
 		return nil, fmt.Errorf("%s\n\nIf you are confident that the file does not contain unsupported statements, you can retry the command with the %s option.\n",
 			msg, color.YellowString("--skip-validate"))
 	}
 
+	trackEvent("import_validate_sql_command_success", map[string]any{"is_import": true})
 	// siteTypeValidations.postLineExecutionProcessing (site-type.ts:29).
 	if !isMultiSite && isMultiSiteSqlDump {
-		trackEvent("import_sql_command_error", map[string]any{"error_type": "not-multisite-with-multisite-sql-dump"})
+		track("import_sql_command_error", map[string]any{"error_type": "not-multisite-with-multisite-sql-dump"})
 		return nil, errors.New("You have provided a multisite SQL dump file for import into a single site (non-multisite).")
 	}
 	if isMultiSite && !isMultiSiteSqlDump {
-		trackEvent("import_sql_command_error", map[string]any{"error_type": "subsite-import-without-subsite-sql-dump"})
+		track("import_sql_command_error", map[string]any{"error_type": "subsite-import-without-subsite-sql-dump"})
 		return nil, errors.New("You have requested a subsite SQL import but have not provided a subsite compatible SQL dump.")
 	}
 
@@ -401,7 +409,7 @@ func validateAndGetTableNames(cmd *cobra.Command, client graphql.Client, appID, 
 			return nil, err
 		}
 		if isMultiSite && !mapped {
-			trackEvent("import_sql_command_error", map[string]any{"error_type": "multisite-import-where-primary-domain-unmapped"})
+			track("import_sql_command_error", map[string]any{"error_type": "multisite-import-where-primary-domain-unmapped"})
 			return nil, errors.New("This import would set the network's main site domain to " + primaryDomain +
 				", however this domain is not mapped to the target environment. Please replace this domain in your " +
 				"import file, or map it to the environment.")
@@ -493,26 +501,8 @@ func parseImportSearchReplacePair(pair string) importSearchReplacePair {
 	return out
 }
 
-// localSearchReplaceNeeded reports whether the local search-replace pass will
-// produce anything anyone can observe.
-//
-// DELIBERATE DIVERGENCE FROM NODE — cost only, no change to imported bytes.
-// Node runs the pass for every local file with pairs and then discards the
-// result: `outputFileName` is destructured at vip-import-sql.js:674,
-// type-checked at :681, and never referenced again, because `fileNameToUpload`
-// was pinned to the ORIGINAL at :577. Validation does not use it either (it
-// takes the original plus the raw pairs and simulates the replacement). The
-// server performs the real replacement from the StartImport payload.
-//
-// So on the default path Node reads the whole dump and writes a rewritten copy
-// to a temp file that nothing ever opens — on a 5 GB dump, 5 GB read and 5 GB
-// written for nothing. We run it only when the output is observable:
-//   - --in-place, which rewrites the user's own file and is the only thing that
-//     changes what gets uploaded, or
-//   - an explicit --output, which the user asked for as an artifact.
-//
-// Note --output is NOT the file that gets imported, in either CLI; only
-// --in-place changes that. See TestImportSQLHappyPathUploadsOriginalFile.
+// Only --in-place and --output need a local rewrite. The server applies
+// pairs to the uploaded original by default, with no discarded temporary dump.
 func localSearchReplaceNeeded(isURL, inPlace bool, output string, searchReplace []string) bool {
 	if isURL || len(searchReplace) == 0 {
 		return false // Node never runs a local pass for a URL
@@ -661,7 +651,8 @@ func promptToContinueImport(cmd *cobra.Command, out io.Writer, launched bool, fo
 		source, launchedLabel, formattedEnv, color.YellowString(domain), color.YellowString(promptToMatch))
 	answer, err := importInputPrompt(cmd, message, "")
 	if err != nil || strings.ToUpper(answer) != promptToMatch {
-		trackEvent("import_sql_unexpected_tables", nil)
+		track := importTracker(appctx.FromContext(cmd.Context()))
+		track("import_sql_unexpected_tables", nil)
 		return errors.New("The input did not match the expected environment label. Import aborted.")
 	}
 	return nil
@@ -670,6 +661,7 @@ func promptToContinueImport(cmd *cobra.Command, out io.Writer, launched bool, fo
 // confirmSkipBackup ports confirmSkipBackup (vip-import-sql.js:359): the
 // ⚠️ warning wall, a y/n confirm, then a typed "yes".
 func confirmSkipBackup(cmd *cobra.Command, out io.Writer) (bool, error) {
+	track := importTracker(appctx.FromContext(cmd.Context()))
 	fmt.Fprintln(out, color.New(color.FgRed, color.Bold).Sprint("⚠️ WARNING ⚠️"))
 	fmt.Fprintln(out, color.RedString(color.New(color.FgRed, color.Bold).Sprint("YOU ARE ABOUT TO SKIP CREATING A BACKUP BEFORE IMPORTING SQL!\n")))
 	fmt.Fprintln(out, color.New(color.FgYellow, color.Bold).Sprint("This action is EXTREMELY DANGEROUS and can result in:"))
@@ -682,7 +674,7 @@ func confirmSkipBackup(cmd *cobra.Command, out io.Writer) (bool, error) {
 
 	first, err := importConfirmPrompt(cmd, "Are you absolutely certain you want to skip the backup?", false)
 	if err != nil || !first {
-		trackEvent("import_sql_skip_backup_cancelled", nil)
+		track("import_sql_skip_backup_cancelled", nil)
 		fmt.Fprintln(out, importAbortedMsg)
 		return false, nil
 	}
@@ -690,13 +682,13 @@ func confirmSkipBackup(cmd *cobra.Command, out io.Writer) (bool, error) {
 	second, err := importInputPrompt(cmd,
 		fmt.Sprintf("Type '%s' (without quotes) to proceed WITHOUT creating a backup (this cannot be undone):\n", color.YellowString("yes")), "")
 	if err != nil || strings.ToLower(second) != "yes" {
-		trackEvent("import_sql_skip_backup_cancelled", nil)
+		track("import_sql_skip_backup_cancelled", nil)
 		fmt.Fprintln(cmd.ErrOrStderr(), "Failed to confirm!")
 		fmt.Fprintln(out, importAbortedMsg)
 		return false, nil
 	}
 
-	trackEvent("import_sql_skip_backup_confirmed", nil)
+	track("import_sql_skip_backup_confirmed", nil)
 	fmt.Fprintln(out, color.RedString("⚠️ Backup will be skipped. Proceeding with import..."))
 	return true, nil
 }
@@ -750,10 +742,11 @@ func runImportSQL(cmd *cobra.Command, args []string) error {
 
 	debuglog.Printf(cmd.Context(), "@automattic/vip:bin:vip-import-sql", "Options: remote=%t skip_validate=%t skip_backup=%t headers=%d replacements=%d", isURL, skipValidate, skipBackup, len(headers), len(searchReplace))
 
-	trackEvent("import_sql_command_execute", map[string]any{"is_url": isURL})
+	track := importTracker(ae)
+	track("import_sql_command_execute", map[string]any{"is_url": isURL})
 
 	if err := importSQLGates(gateInput{
-		FileNameOrURL: fileNameOrURL, IsURL: isURL, Md5: md5Flag,
+		Target: ae, FileNameOrURL: fileNameOrURL, IsURL: isURL, Md5: md5Flag,
 		Launched: info.Launched, AppTypeID: ae.App.TypeId, Info: info, Out: out,
 	}); err != nil {
 		return err
@@ -803,7 +796,7 @@ func runImportSQL(cmd *cobra.Command, args []string) error {
 		approved, err := importConfirmPrompt(cmd,
 			"Are you sure you want to run search and replace on your input file? This operation is not reversible.", false)
 		if err != nil || !approved {
-			trackEvent("search_replace_in_place_cancelled", map[string]any{"is_import": true, "in_place": inPlace})
+			track("search_replace_in_place_cancelled", map[string]any{"is_import": true, "in_place": inPlace})
 			return nil // Node: process.exit()
 		}
 	}
@@ -838,6 +831,7 @@ func runImportSQL(cmd *cobra.Command, args []string) error {
 	case localSearchReplaceNeeded(isURL, inPlace, output, searchReplace):
 		_ = pt.StepRunning("replace")
 		res, srErr := searchreplace.RunContext(cmd.Context(), fileNameOrURL, searchReplace, searchreplace.Options{
+			Track: trackEvent, IsImport: true,
 			InPlace: inPlace, Output: output,
 		})
 		if srErr != nil {
@@ -896,7 +890,7 @@ func runImportSQL(cmd *cobra.Command, args []string) error {
 		res, upErr := uc.UploadImportFile(cmd.Context(), appID, envID, meta, "md5",
 			func(pct string) { pt.SetUploadPercentage(pct) })
 		if upErr != nil {
-			trackEvent("import_sql_command_error", map[string]any{
+			track("import_sql_command_error", map[string]any{
 				"error_type": "upload_failed", "upload_error": upErr.Error(),
 			})
 			_ = pt.StepFailed("upload")
@@ -909,7 +903,7 @@ func runImportSQL(cmd *cobra.Command, args []string) error {
 		input.SearchReplace = []*gql.AppEnvironmentImportSearchReplace{}
 		_ = pt.StepSuccess("upload")
 		debuglog.Printf(cmd.Context(), "@automattic/vip:bin:vip-import-sql", "Upload complete. Initiating the import.")
-		trackEvent("import_sql_upload_complete", nil)
+		track("import_sql_upload_complete", nil)
 	}
 
 	// searchReplace pairs → input.SearchReplace [{from,to}] (js:760-774),
@@ -920,7 +914,7 @@ func runImportSQL(cmd *cobra.Command, args []string) error {
 	}
 
 	if _, err := gql.StartImport(gql.WithAllowGQLErrors(cmd.Context()), cfg.GQLClient, input); err != nil {
-		trackEvent("import_sql_command_error", map[string]any{"error_type": "StartImport-failed"})
+		track("import_sql_command_error", map[string]any{"error_type": "StartImport-failed"})
 		_ = pt.StepFailed("queue_import")
 		return failWithError(fmt.Errorf("StartImport call failed: %s", err))
 	}

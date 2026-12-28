@@ -42,8 +42,8 @@ Guide for future agents working on this codebase. Focus on traps, cross-cutting 
 
 ## Build, Test, Tooling
 
-- Node.js requires `>=22.19.0` (`package.json#engines.node`); follow `.nvmrc` for development and check `node -v`. Postinstall runs `helpers/check-version.js` and rejects unsupported versions.
-- Babel, not TypeScript, emits `dist`; `babel.config.js` still targets Node 18. That syntax target does not polyfill newer Node APIs or lower the supported runtime minimum. Run `npm run check-types` as well as builds when changing Node.js code, and preserve paths relative to the compiled layout.
+- Node.js requires `>=22.23.2` (`package.json#engines.node`); follow `.nvmrc` for development and check `node -v`. The runtime check in `src/lib/node-version-check.js` warns on unsupported versions, including prereleases below the minimum.
+- TypeScript emits `dist` using `tsconfig.build.json`; Jest uses `ts-jest` with `tsconfig.jest.json`. The syntax target does not polyfill newer Node APIs or lower the supported runtime minimum. Run `npm run check-types` as well as builds when changing Node.js code, and preserve paths relative to the compiled layout.
 - Go requires 1.27 (`go.mod`); the tree uses standard-library `encoding/json/v2`. Do not add the obsolete `GOEXPERIMENT=jsonv2` setting.
 - `npm test` runs lint, type-checking, and Jest, excluding dev-env E2E. Use `npm run jest -- --runTestsByPath <test-path>` while iterating; still run relevant lint and type checks before completing code changes.
 - For Go, use `make test` and `make lint`; these targets exclude Go source under `node_modules`. Use focused `go test` package paths while iterating.
@@ -63,7 +63,7 @@ Guide for future agents working on this codebase. Focus on traps, cross-cutting 
 - Node.js login asks before opening the dashboard token URL, validates and saves the entered token, clears cached elevation, and calls `aliasUser`. Go bootstrap lives in `cmd/vip-next/auth_bootstrap.go`, with login/storage under `internal/auth`. Preserve cancellation, validation errors, and resumption of the original command after login.
 - Go auth bypass rules live in `internal/auth/bypass.go`; unlike Node.js, `dev-env sync sql` requires login even without explicit app/env flags. Go's `--non-interactive` makes missing/invalid credentials fail without a login prompt. A login bypass must not discard the stored token needed by downstream API calls.
 - Credentials are scoped by API host and runtime: Node.js owns `vip-go-cli`, Go owns `vip-next-cli`. Go may read the legacy Node.js namespace as a best-effort fallback, but must never write or delete it. Go logout uses `Store.LoadPrimary()` so it cannot revoke a borrowed Node.js session. Keep elevated tokens separate from primary credentials and preserve each runtime's cache invalidation hooks.
-- `VIP_TOKEN_OVERRIDE` is a Go-only test hatch gated by `GO_ENV=test` or `NODE_ENV=test`; Node.js does not implement it. Use mocked stores or the parity harness's isolated credential setup in tests. Do not use dummy deploy tokens as a general-purpose auth bypass.
+- `VIP_CLI_TOKEN` authenticates both runtimes. General command tests use a valid synthetic PAT through that variable; stored-session tests must clear it and use an injected store or the parity harness's isolated credential fixtures. The former Go-only `VIP_TOKEN_OVERRIDE` is no longer supported. Do not use dummy deploy tokens as a general-purpose auth bypass.
 
 ## API/GraphQL Layer
 

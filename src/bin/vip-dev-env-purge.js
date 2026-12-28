@@ -11,7 +11,6 @@ import debugLib from 'debug';
  */
 import command from '../lib/cli/command';
 import {
-	getEnvTrackingInfo,
 	handleCLIException,
 	validateDependencies,
 	promptForBoolean,
@@ -82,6 +81,7 @@ command( {
 		const removeFiles = ! ( opt.soft || false );
 
 		try {
+			let failed = false;
 			for ( const slug of allEnvNames ) {
 				try {
 					// eslint-disable-next-line no-await-in-loop
@@ -90,13 +90,20 @@ command( {
 					const message = chalk.green( '✓' ) + ' Environments purged.\n';
 					console.log( message );
 				} catch ( error ) {
-					const trackingInfoChild = getEnvTrackingInfo( slug );
+					failed = true;
 					// eslint-disable-next-line no-await-in-loop
-					await handleCLIException( error, 'dev_env_purge_command_error', trackingInfoChild );
+					await handleCLIException( error );
 					process.exitCode = 1;
 				}
 			}
-			await trackEvent( 'dev_env_purge_command_success', trackingInfo );
+			if ( failed ) {
+				await trackEvent( 'dev_env_purge_command_error', {
+					...trackingInfo,
+					failure: 'Failed to purge environments',
+				} );
+			} else {
+				await trackEvent( 'dev_env_purge_command_success', trackingInfo );
+			}
 		} catch ( error ) {
 			await handleCLIException( error, 'dev_env_purge_command_error', trackingInfo );
 			process.exitCode = 1;

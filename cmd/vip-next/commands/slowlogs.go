@@ -89,10 +89,12 @@ func runSlowlogs(cmd *cobra.Command, args []string) (any, error) {
 		return nil, errors.New("appctx not set; this is a wiring bug")
 	}
 	cfg := GetConfig()
-	trackEvent("slowlogs_command_execute", map[string]any{"limit": limit, "follow": follow, "format": format})
+	events := newLogEvents("slowlogs", ae, limit, follow, format, "")
+	events.emit("execute", nil)
 
 	if follow {
 		err := polling.Loop(cmd.Context(), polling.Opts{
+			BeforeFetch:     events.beforeFetch,
 			InitialLimit:    limit,
 			FollowLimit:     slowlogsFollowLimit,
 			DefaultInterval: 30 * time.Second,
@@ -101,8 +103,10 @@ func runSlowlogs(cmd *cobra.Command, args []string) (any, error) {
 		}, func(ctx context.Context, after *string, fetchLimit int) (polling.Page, error) {
 			page, ferr := slowlogsapi.RecentSlowlogs(ctx, cfg.GQLClient, ae.App.ID, ae.Env.ID, fetchLimit, after)
 			if ferr != nil {
+				events.failure("follow_error", ferr, fetchLimit)
 				return polling.Page{}, ferr
 			}
+			events.emit("follow_success", map[string]any{"total": len(page.Nodes), "limit": fetchLimit})
 			rendered := func() error {
 				return renderSlowlogsPage(cmd.OutOrStdout(), output.Format(format), page.Nodes)
 			}
@@ -117,10 +121,10 @@ func runSlowlogs(cmd *cobra.Command, args []string) (any, error) {
 
 	page, err := slowlogsapi.RecentSlowlogs(cmd.Context(), cfg.GQLClient, ae.App.ID, ae.Env.ID, limit, nil)
 	if err != nil {
-		trackEvent("slowlogs_command_error", map[string]any{"error": err.Error()})
+		events.failure("error", err, limit)
 		return nil, err
 	}
-	trackEvent("slowlogs_command_success", map[string]any{"total": len(page.Nodes)})
+	events.emit("success", map[string]any{"total": len(page.Nodes)})
 	if len(page.Nodes) == 0 {
 		// Node parity: vip-slowlogs.ts also prints 'No logs found' (yes, the
 		// same wording as vip-logs) to console.error and returns.

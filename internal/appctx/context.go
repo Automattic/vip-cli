@@ -11,9 +11,11 @@ import "context"
 // which is interpreted as "unknown / not Node.js" — preserving Node parity for
 // callers that branch on TypeId == 1.
 type App struct {
-	ID     int64
-	Name   string
-	TypeId int64
+	ID      int64
+	Name    string
+	TypeId  int64
+	OrgID   int64
+	OrgSFID string
 	// Type is the human-readable application type (e.g. "WordPress",
 	// "node"). Media-import commands gate on it (media-file-import.ts:18).
 	Type string
@@ -34,8 +36,9 @@ type Env struct {
 	DefaultDomain string
 	// UniqueLabel is the env's dashboard slug (e.g. "develop"); used in
 	// dashboard URLs by export sql and app deploy.
-	UniqueLabel  string
-	IsMultisite bool
+	UniqueLabel   string
+	IsMultisite   bool
+	IsK8sResident *bool
 }
 
 // AppEnv pairs the resolved App with its target Env. Either field may be

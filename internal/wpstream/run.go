@@ -29,6 +29,9 @@ var errRunDone = errors.New("wpstream: run done")
 
 // Options configure a single Run.
 type Options struct {
+	// OnReconnect runs once after each successful reconnection, before resuming the command.
+	OnReconnect func()
+
 	APIHost    string
 	Token      string
 	GUID       string
@@ -110,6 +113,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			continue
 		}
 		debuglog.Printf(ctx, "@automattic/vip:wp", "socket: connected")
+		if !first && opts.OnReconnect != nil {
+			opts.OnReconnect()
+		}
 		first = false
 
 		res, clean := runOnce(ctx, opts, cli, ss, &offset, offset.Load(), input)

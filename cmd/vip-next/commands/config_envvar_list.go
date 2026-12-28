@@ -35,13 +35,14 @@ func runEnvvarList(cmd *cobra.Command, args []string) (any, error) {
 	}
 	cfg := GetConfig()
 	debuglog.Printf(cmd.Context(), "@automattic/vip:bin:config:envvar", "Request: list environment variables for app_id=%d env_id=%d", ae.App.ID, ae.Env.ID)
-	trackEvent("envvar_list_command_execute", nil)
+	props := envvarTrackingInfo(cmd, ae, "list", "")
+	trackEvent("envvar_list_command_execute", props)
 	names, err := envvar.List(cmd.Context(), cfg.GQLClient, ae.App.ID, ae.Env.ID)
 	if err != nil {
-		trackEvent("envvar_list_query_error", map[string]any{"error": err.Error()})
+		trackConfigError("envvar_list_query_error", props, err.Error())
 		return nil, err
 	}
-	trackEvent("envvar_list_command_success", nil)
+	trackEvent("envvar_list_command_success", props)
 	if len(names) == 0 {
 		fmt.Fprintln(cmd.OutOrStdout(), color.YellowString("There are no environment variables"))
 		return nil, nil

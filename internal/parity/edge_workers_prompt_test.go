@@ -17,7 +17,9 @@ import (
 	"github.com/creack/pty"
 )
 
-func runEdgePrompt(t *testing.T, bin, dir string, args, env []string, prompt, answer string, redirect bool) (string, int) {
+type promptStep struct{ prompt, answer string }
+
+func runPrompts(t *testing.T, bin, dir string, args, env []string, redirect bool, steps ...promptStep) (string, int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -58,7 +60,7 @@ func runEdgePrompt(t *testing.T, bin, dir string, args, env []string, prompt, an
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	var transcript strings.Builder
-	answered := false
+	answered, offset := 0, 0
 	queries := 0
 	var answerTimer <-chan time.Time
 	for {
@@ -70,11 +72,13 @@ func runEdgePrompt(t *testing.T, bin, dir string, args, env []string, prompt, an
 			for count := strings.Count(transcript.String(), "[6n"); queries < count; queries++ {
 				_, _ = io.WriteString(master, "\x1b[24;80R")
 			}
-			if prompt != "" && !answered && answerTimer == nil && strings.Contains(transcript.String(), prompt) {
+			if answered < len(steps) && answerTimer == nil && strings.Contains(transcript.String()[offset:], steps[answered].prompt) {
 				answerTimer = time.After(100 * time.Millisecond)
 			}
 		case <-answerTimer:
-			answered = true
+			answer := steps[answered].answer
+			answered++
+			offset = transcript.Len()
 			answerTimer = nil
 			if _, err := io.WriteString(master, answer+"\r"); err != nil {
 				t.Fatal(err)
@@ -88,8 +92,8 @@ func runEdgePrompt(t *testing.T, bin, dir string, args, env []string, prompt, an
 			if ctx.Err() != nil {
 				t.Fatalf("prompt timed out; answered=%v transcript=%s", answered, transcript.String())
 			}
-			if prompt != "" && !answered {
-				t.Fatalf("missing prompt %q: %s", prompt, transcript.String())
+			if answered < len(steps) {
+				t.Fatalf("missing prompt %q: %s", steps[answered].prompt, transcript.String())
 			}
 			code := 0
 			var exitErr *exec.ExitError
@@ -134,7 +138,11 @@ func TestEdgeWorkersPromptParity(t *testing.T) {
 					}
 				}
 				env := FixtureEnv(rig.scenarioEnv(&Scenario{Env: map[string]string{"NO_COLOR": "1", "TERM": "xterm", "VIP_NON_INTERACTIVE": "0"}}))
-				transcript, code := runEdgePrompt(t, bin, dir, args, env, tc.prompt, tc.answer, tc.redirect)
+				var steps []promptStep
+				if tc.prompt != "" {
+					steps = append(steps, promptStep{tc.prompt, tc.answer})
+				}
+				transcript, code := runPrompts(t, bin, dir, args, env, tc.redirect, steps...)
 				if code != tc.want {
 					t.Errorf("exit %d want %d: %s", code, tc.want, transcript)
 				}

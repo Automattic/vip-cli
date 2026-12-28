@@ -106,18 +106,18 @@ func AppliedMessage(item PlanItem, w Worker) string {
 	}
 	return fmt.Sprintf("✓ %s (%d bytes, phases: %s)", result, item.Artifact.SizeBytes, escapedJoin(w.Phases, ", ", "none"))
 }
-func InactiveCreateGuidance(names []string) string {
+func InactiveCreateGuidance(names []string, enableCommand string) string {
 	quoted := make([]string, len(names))
 	for i, name := range names {
 		quoted[i] = `"` + EscapeTerminalText(name) + `"`
 	}
 	joined := strings.Join(quoted, ", ")
 	if len(names) == 1 {
-		return fmt.Sprintf("Review created inactive edge worker %s, then run `vip edge-workers enable <name>` when ready.", joined)
+		return fmt.Sprintf("Review created inactive edge worker %s, then run `%s` when ready.", joined, enableCommand)
 	}
-	return fmt.Sprintf("Review created inactive edge workers %s, then run `vip edge-workers enable <name>` for each one when ready.", joined)
+	return fmt.Sprintf("Review created inactive edge workers %s, then run `%s` for each one when ready.", joined, enableCommand)
 }
-func PartialFailureMessage(e *ApplyError) string {
+func PartialFailureMessage(e *ApplyError, getCommand, listCommand string) string {
 	cause := EscapeTerminalText(e.Error())
 	name := EscapeTerminalText(e.FailedName)
 	if e.Stage == "enable" {
@@ -125,7 +125,7 @@ func PartialFailureMessage(e *ApplyError) string {
 		if e.ActiveAfterUpload != nil {
 			active = activeLabel(*e.ActiveAfterUpload)
 		}
-		return fmt.Sprintf("Deployment uploaded \"%s\" and its last confirmed state was %s, but the enable request failed. Final active state is unknown; verify with `vip edge-workers get %s` or `vip edge-workers list`. Completed: %s. Not attempted: %s. Cause: %s", name, active, name, escapedJoin(e.AppliedNames, ", ", "none"), escapedJoin(e.UnappliedNames, ", ", "none"), cause)
+		return fmt.Sprintf("Deployment uploaded \"%s\" and its last confirmed state was %s, but the enable request failed. Final active state is unknown; verify with `%s` or `%s`. Completed: %s. Not attempted: %s. Cause: %s", name, active, getCommand, listCommand, escapedJoin(e.AppliedNames, ", ", "none"), escapedJoin(e.UnappliedNames, ", ", "none"), cause)
 	}
 	return fmt.Sprintf("Deployment stopped at \"%s\". Applied: %s. Not applied: %s. Cause: %s", name, escapedJoin(e.AppliedNames, ", ", "none"), escapedJoin(e.UnappliedNames, ", ", "none"), cause)
 }

@@ -97,14 +97,13 @@ func ValidateZipFile(filePath string) error {
 		if err := validateName(name, isDir); err != nil {
 			return err
 		}
-		// Symlink detection: Go's zip reader surfaces the Unix mode bits
-		// from the external attributes (the ts:97 case). The DOS-attr
-		// variant (ts:92) is not reachable through archive/zip — noted as
-		// an intentional gap.
 		if symlinkIgnoreRE.MatchString(f.Name) {
 			continue
 		}
-		if f.Mode()&os.ModeSymlink != 0 {
+		// archive/zip maps Unix symlinks to ModeSymlink. DOS ZIP entries
+		// store FILE_ATTRIBUTE_REPARSE_POINT in the low attribute bits.
+		dosReparsePoint := f.CreatorVersion>>8 == 0 && f.ExternalAttrs&0x0400 != 0
+		if dosReparsePoint || f.Mode()&os.ModeSymlink != 0 {
 			return errors.New(errSymlink + f.Name)
 		}
 	}
@@ -202,4 +201,66 @@ func ValidateTarFile(filePath string) error {
 		}
 	}
 	return errors.New(errMissingThemes)
+}
+
+// LargeArchiveLimit applies to individual nested archives, not the upload.
+const LargeArchiveLimit = 20 << 20
+
+type LargeArchiveFile struct {
+	Path string
+	Size uint64
+}
+
+// FindLargeArchiveFiles inspects the already compression-checked deploy file.
+// ZIP sizes come from the directory. Stream tar entries without extracting files
+// or allocating buffers based on untrusted entry sizes.
+func FindLargeArchiveFiles(filePath string) ([]LargeArchiveFile, error) {
+	var files []LargeArchiveFile
+	check := func(name string, size uint64) {
+		if size > LargeArchiveLimit && ValidateDeployFileExt(name) == nil {
+			files = append(files, LargeArchiveFile{Path: name, Size: size})
+		}
+	}
+	if strings.EqualFold(path.Ext(filePath), ".zip") {
+		zr, err := zip.OpenReader(filePath)
+		if err != nil {
+			return nil, err
+		}
+		defer zr.Close()
+		for _, entry := range zr.File {
+			if !entry.FileInfo().IsDir() {
+				check(entry.Name, entry.UncompressedSize64)
+			}
+		}
+		return files, nil
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for entries := 0; ; entries++ {
+		h, err := tr.Next()
+		if err == io.EOF {
+			// Match tar.list's strict rejection of an empty gzip/tar.
+			if entries == 0 {
+				return nil, tar.ErrHeader
+			}
+			// The tar end markers can precede gzip's checksum.
+			_, err = io.Copy(io.Discard, gz)
+			return files, err
+		}
+		if err != nil {
+			return nil, err
+		}
+		if h.Typeflag == tar.TypeReg && h.Size > 0 {
+			check(h.Name, uint64(h.Size))
+		}
+	}
 }

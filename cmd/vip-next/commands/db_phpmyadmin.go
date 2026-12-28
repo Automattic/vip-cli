@@ -13,6 +13,7 @@ import (
 
 	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/phpmyadmin"
+	"github.com/Automattic/vip/internal/telemetry"
 )
 
 // openURLFn is a package-level seam so tests can avoid actually opening
@@ -27,8 +28,8 @@ var openURLFn = browser.OpenURL
 func DBPhpmyadminCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "phpmyadmin",
-		Short: "Generate access to a read-only phpMyAdmin web interface",
-		Long: "Generate access to a read-only phpMyAdmin web interface for the environment's database.\n\n" +
+		Short: "Generate access to a phpMyAdmin web interface",
+		Long: "Generate access to a phpMyAdmin web interface for the environment's database.\n\n" +
 			"By default the URL is opened in your browser. Use --print to write it to stdout instead.",
 	}
 	cmd.Flags().BoolP("print", "p", false, "Print the phpMyAdmin URL to stdout instead of opening it in a browser.")
@@ -85,17 +86,18 @@ func runDBPhpmyadmin(cmd *cobra.Command, args []string) error {
 	silent, _ := cmd.Flags().GetBool("silent")
 	cfg := GetConfig()
 
-	trackEvent("phpmyadmin_command_execute", map[string]any{
-		"app": ae.App.ID,
-		"env": ae.Env.ID,
-	})
+	track := dataCommandTracker(cfg, ae, "phpmyadmin", map[string]any{})
+	track("execute", nil)
 
-	// Node prints a yellow warning that PMA sessions are read-only before
+	// Node prints a yellow note describing platform-specific access before
 	// kicking the progress tracker. We match that here, but on stderr to
 	// keep stdout clean for --print consumers.
-	if !silent {
-		fmt.Fprintln(cmd.ErrOrStderr(), color.YellowString(
-			"Note: PHPMyAdmin sessions are read-only. If you run a query that writes to DB, it will fail."))
+	if !silent && (ae.Env.IsK8sResident == nil || *ae.Env.IsK8sResident) {
+		note := "Note: phpMyAdmin sessions may be read-only. Queries that write to the database may fail."
+		if ae.Env.IsK8sResident != nil {
+			note = "Note: phpMyAdmin sessions are read-only. If you run a query that writes to DB, it will fail."
+		}
+		fmt.Fprintln(cmd.ErrOrStderr(), color.YellowString(note))
 	}
 
 	res, err := phpmyadmin.Run(cmd.Context(), cfg.GQLClient, ae.App.ID, ae.Env.ID, phpmyadmin.RunOpts{
@@ -106,10 +108,13 @@ func runDBPhpmyadmin(cmd *cobra.Command, args []string) error {
 		PostEnableWait: phpmyadminPostEnableWait(),
 	})
 	if err != nil {
-		trackEvent("phpmyadmin_command_error", map[string]any{"error": err.Error()})
+		track("error", map[string]any{
+			"error_type":    phpmyadmin.FailureStage(err),
+			"error_message": telemetry.ScrubErrorText(err.Error()),
+		})
 		return err
 	}
-	trackEvent("phpmyadmin_command_success", nil)
+	track("success", nil)
 
 	if printURL {
 		fmt.Fprintln(cmd.OutOrStdout(), res.URL)

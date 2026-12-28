@@ -291,3 +291,25 @@ func TestDevEnvSQLValidationQuietStillReportsProblems(t *testing.T) {
 		t.Errorf("--quiet must still surface warnings, got:\n%s", out.String())
 	}
 }
+
+func TestDevEnvSQLValidationTelemetry(t *testing.T) {
+	var events []string
+	err := validateDevEnvSQL(sqlValidationInput{
+		Path: writeSQL(t, "DROP DATABASE wordpress;\n"),
+		Track: func(name string, props map[string]any) {
+			events = append(events, name)
+			if props["is_import"] != false {
+				t.Errorf("is_import: %#v", props)
+			}
+			if name == "import_validate_sql_command_failure" {
+				summary, _ := props["error"].(string)
+				if !strings.Contains(summary, `"dropDB":1`) || strings.Contains(summary, "wordpress") {
+					t.Errorf("summary: %s", summary)
+				}
+			}
+		},
+	}, &bytes.Buffer{})
+	if err == nil || strings.Join(events, ",") != "import_validate_sql_command_execute,import_validate_sql_command_failure" {
+		t.Fatalf("validation: %v, events: %v", err, events)
+	}
+}

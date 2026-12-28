@@ -102,7 +102,8 @@ func runBackupDB(cmd *cobra.Command, args []string) error {
 	cfg := GetConfig()
 	out := cmd.OutOrStdout()
 
-	trackEvent("backup_db_execute", nil)
+	track := dataCommandTracker(cfg, ae, "backup_db", map[string]any{})
+	track("execute", nil)
 
 	pt := tui.NewProgressTracker([]tui.ProgressStep{
 		{ID: backup.StepPrepare, Name: "Preparing for backup generation"},
@@ -113,6 +114,7 @@ func runBackupDB(cmd *cobra.Command, args []string) error {
 
 	pollCtx := gql.WithAllowGQLErrors(cmd.Context())
 	err := backup.Run(pollCtx, backup.RunOpts{
+		OnError: func(kind string) { track("error", map[string]any{"error_type": kind}) },
 		Fetch: func(ctx context.Context) (*backup.Job, error) {
 			return fetchBackupJob(ctx, ae.App.ID, ae.Env.ID)
 		},
@@ -132,6 +134,6 @@ func runBackupDB(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	renderer.stop(cmd, true)
-	trackEvent("backup_db_success", nil)
+	track("success", nil)
 	return nil
 }

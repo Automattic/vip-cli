@@ -164,11 +164,7 @@ export class BackupDBCommand {
 				this.stopProgressTracker();
 				if ( graphQLError?.extensions?.errorHttpCode === 429 ) {
 					const retryAfter = graphQLError.extensions.retryAfter;
-					await this.track( 'error', {
-						error_type: 'rate_limit_exceeded',
-						error_message: `Couldn't create a new database backup job: ${ error.message }`,
-						stack: error.stack,
-					} );
+					await this.track( 'error', { error_type: 'rate_limit_exceeded' } );
 					const errMessage = `A new database backup was not generated because a recently generated backup already exists.
 If you would like to run the same command, you can retry in ${ formatDuration(
 						new Date(),
@@ -181,11 +177,7 @@ Learn more about limitations around generating database backups: https://docs.wp
 					`;
 					exit.withError( errMessage );
 				}
-				await this.track( 'error', {
-					error_type: 'db_backup_job_creation_failed',
-					error_message: `Database Backup job creation failed: ${ error.message }`,
-					stack: error.stack,
-				} );
+				await this.track( 'error', { error_type: 'db_backup_job_creation_failed' } );
 				exit.withError( `Couldn't create a new database backup job: ${ error.message }` );
 			}
 		}
@@ -204,11 +196,7 @@ Learn more about limitations around generating database backups: https://docs.wp
 			const error = err as Error;
 			this.progressTracker.stepFailed( this.steps.GENERATE );
 			this.stopProgressTracker();
-			await this.track( 'error', {
-				error_type: 'db_backup_job_failed',
-				error_message: `Database Backup job failed: ${ error.message }`,
-				stack: error.stack,
-			} );
+			await this.track( 'error', { error_type: 'db_backup_job_failed' } );
 			exit.withError( `Failed to create new database backup: ${ error.message }` );
 		}
 

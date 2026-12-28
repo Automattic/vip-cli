@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 
@@ -23,7 +24,6 @@ import (
 	"github.com/Automattic/vip/cmd/vip-next/commands"
 	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/auth"
-	"github.com/Automattic/vip/internal/debuglog"
 	"github.com/Automattic/vip/internal/envalias"
 	"github.com/Automattic/vip/internal/exit"
 	"github.com/Automattic/vip/internal/gql"
@@ -59,34 +59,10 @@ func run(argv []string) error {
 	if tracker == nil {
 		tracker = &telemetry.Tracker{Disabled: true}
 	}
-	exit.RegisterErrorHook(cliErrorHook(tracker))
 	return runWithDeps(argv, productionRunDeps(tracker))
 }
 
-// cliErrorHook builds the exit hook that reports a failed invocation to
-// analytics.
-//
-// NOTE FOR REVIEW — this event has no Node counterpart. The Node CLI registers
-// no error hook and never sends error text anywhere, so everything this posts
-// to public-api.wordpress.com is surface the Go rewrite added. Errors here
-// routinely interpolate absolute local paths, and at least one path (a failed
-// presigned download) used to interpolate a live credential, so the text is
-// scrubbed before it leaves. See telemetry.ScrubErrorText for what goes.
-//
-// Scrubbing is the conservative fix. Deleting the hook is the parity-strict
-// one; that call belongs to the repo owner, not to this change.
-func cliErrorHook(tracker *telemetry.Tracker) func(error) {
-	return func(err error) {
-		tracker.TrackEvent("cli_error", map[string]any{
-			"error": telemetry.ScrubErrorText(err.Error()),
-		})
-	}
-}
-
 func runWithDeps(argv []string, deps runDeps) error {
-	// As in Node, DEBUG applies during login bootstrap; command flags take
-	// precedence once the command parser installs its invocation context.
-	deps.Tracker.SetContext(debuglog.WithLogger(context.Background(), os.Getenv("DEBUG"), os.Stderr))
 	rewritten, app, env, err := envalias.Rewrite(argv)
 	if err != nil {
 		return err
@@ -122,12 +98,17 @@ func runWithDeps(argv []string, deps runDeps) error {
 
 	var rootRef *cobra.Command
 	executeRoot := func() error {
-		rc := &rootContext{aliasApp: app, aliasEnv: env, tracker: deps.Tracker}
+		rc := &rootContext{aliasApp: app, aliasEnv: env}
 		rootRef = newRootCmd(rc)
 		rootRef.SetArgs(prepareArgs(rootRef, rewritten))
 		finish := installUpdateNotifier(rootRef, deps.StartUpdateNotice)
 		defer finish()
-		return rootRef.Execute()
+		cmd, err := rootRef.ExecuteContextC(appctx.WithEventTracker(context.Background(), deps.Tracker))
+		// Cobra rejects unknown root commands in Find, before Args or flag hooks run.
+		if cmd == rootRef && err != nil && strings.HasPrefix(err.Error(), "unknown command ") {
+			appctx.Track(rootRef, "command_validation_error", "Invalid subcommand")
+		}
+		return err
 	}
 
 	// Auth bypass: if argv doesn't qualify, require a valid token. Use the
@@ -137,9 +118,18 @@ func runWithDeps(argv []string, deps runDeps) error {
 	// on the authed path. `rewritten` has the alias stripped, which would
 	// wrongly bypass them.
 	apiHost := defaultAPIHost()
-	k := deps.NewKeychain(apiHost)
+	var k *keychain.Keychain
+	if auth.EnvironmentTokenConfigured() {
+		// The environment PAT is resolved before any stored credential. Keep
+		// service names for session wiring without constructing a backend.
+		k = &keychain.Keychain{
+			Service:       keychain.ServiceNameForHost(apiHost),
+			LegacyService: keychain.LegacyServiceNameForHost(apiHost),
+		}
+	} else {
+		k = deps.NewKeychain(apiHost)
+	}
 	store := auth.NewStore(k)
-	deps.Tracker.SetPendoTokenSource(store.Load)
 	if !auth.ShouldBypassAuth(argv) {
 		return withAuthenticatedSession(!isNonInteractiveArgv(argv), authBootstrapDeps{
 			Keychain: k,
@@ -166,11 +156,17 @@ func configureAuthenticated(
 		Backend: session.Keychain.Backend,
 		Service: rechallenge.ServiceNameForHost(apiHost),
 	}
-	elevatedCache := &rechallenge.TokenCache{Keychain: elevatedKeychain}
+	elevatedCache := &rechallenge.TokenCache{
+		Keychain:           elevatedKeychain,
+		PrimaryFingerprint: rechallenge.TokenFingerprint(session.Raw),
+		MemoryOnly:         session.Source == auth.SourceEnvironment,
+	}
 	rechallengeRunner := &rechallenge.Runner{
 		Client:     &rechallenge.Client{APIHost: apiHost, BearerToken: session.Raw},
 		TokenCache: elevatedCache,
+		Tracker:    telemetryLoginTracker{Tracker: tracker},
 	}
+	commands.ConfigureStaffLookup(tracker, apiHost, session.Raw)
 	// On logout (or any token Delete) clear the elevated-token cache.
 	session.Store.OnDelete = elevatedCache.ClearAll
 
@@ -198,6 +194,7 @@ func configureAuthenticated(
 		APIHost:      apiHost,
 		Token:        session.Raw,
 		Middleware:   middleware,
+		HTTPClient:   gql.NewClient(gql.Config{APIHost: apiHost, Token: session.Raw, Middleware: middleware}),
 		GQLClient:    gqlClient,
 		Tracker:      tracker,
 		AppCtxConfig: appctx.AppContextConfig{Client: gqlClient},
@@ -207,14 +204,15 @@ func configureAuthenticated(
 // configureBypassed wires the runtime for an invocation that skipped the login
 // flow. Node's vip.js bypass is ONLY about the prompt: `runCmd()` still calls
 // the API, and src/lib/api/http.ts attaches `Bearer ${(await Token.get()).raw}`
-// to every request whatever that token turns out to be — present, absent,
-// expired. So a bypassed invocation gets the same client as an authed one, with
+// to requests without explicit credentials, whether the stored token is present,
+// absent, or expired. A bypassed invocation gets the same client as an authed one, with
 // two deliberate differences:
 //
-//   - the token is best-effort. A missing or unreadable credential yields an
+//   - stored credentials are best-effort. A missing or unreadable credential yields an
 //     empty bearer and the command 401s, exactly as Node does; it must never
 //     turn into a hard error here, because `--version` and `--help` reach this
-//     path on machines that have never logged in.
+//     path on machines that have never logged in. An invalid environment PAT
+//     instead fails when an API request is attempted, preserving local commands.
 //   - no rechallenge middleware. Step-up approval needs a real session, and
 //     nothing reachable without a login performs a step-up-guarded mutation.
 //
@@ -234,18 +232,39 @@ func configureBypassed(apiHost string, store *auth.Store, tracker *telemetry.Tra
 		gql.NewErrorMiddleware(gql.ErrorConfig{ExitOnError: true}),
 		gql.NewRetryMiddleware(gql.RetryConfig{}),
 	}
+	if tok, parseErr := auth.ParseToken(raw); parseErr == nil && tok.Valid() {
+		commands.ConfigureStaffLookup(tracker, apiHost, raw)
+	}
+	patMiddleware := middleware
+	if err != nil && auth.EnvironmentTokenConfigured() {
+		// Bypassing the login prompt must not hide an explicitly configured
+		// invalid PAT. Defer the error until a request so help/version and
+		// local commands remain available without valid API credentials.
+		// Keep this guard on the default PAT client: deploy clients reuse the
+		// middleware with their own WPVIP_DEPLOY_TOKEN credentials.
+		patMiddleware = append([]gql.Middleware{func(gql.Doer) gql.Doer {
+			return authErrorDoer{err: err}
+		}}, middleware...)
+	}
 	gqlClient := graphql.NewClient(
 		apiHost+"/graphql",
-		gql.HTTPClientWithMiddleware(apiHost, raw, middleware),
+		gql.HTTPClientWithMiddleware(apiHost, raw, patMiddleware),
 	)
 	commands.SetConfig(commands.Config{
 		APIHost:      apiHost,
 		Token:        raw,
 		Middleware:   middleware,
+		HTTPClient:   gql.NewClient(gql.Config{APIHost: apiHost, Token: raw, Middleware: patMiddleware}),
 		GQLClient:    gqlClient,
 		Tracker:      tracker,
 		AppCtxConfig: appctx.AppContextConfig{Client: gqlClient},
 	})
+}
+
+type authErrorDoer struct{ err error }
+
+func (d authErrorDoer) Do(*http.Request) (*http.Response, error) {
+	return nil, d.err
 }
 
 // defaultAPIHost returns the VIP API host, preferring the API_HOST env var.

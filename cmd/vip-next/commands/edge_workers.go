@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Automattic/vip/internal/appctx"
+	"github.com/Automattic/vip/internal/devenv"
 	"github.com/Automattic/vip/internal/edgeworkers"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -14,6 +16,7 @@ import (
 )
 
 type edgeWorkersDeps struct {
+	local         bool
 	Getwd         func() (string, error)
 	Service       edgeworkers.Service
 	Confirm       func(*cobra.Command, string, bool) (bool, error)
@@ -59,10 +62,20 @@ func newEdgeWorkersCmd(deps edgeWorkersDeps) *cobra.Command {
 		}()
 		defaultHelp(cmd, args)
 	})
-	c.AddCommand(newEdgeWorkersInitCmd(deps), newEdgeWorkersNewCmd(deps), newEdgeWorkersBuildCmd(deps), newEdgeWorkersListCmd(deps), newEdgeWorkersGetCmd(deps), newEdgeWorkersValidateCmd(deps), newEdgeWorkersDeployCmd(deps), newEdgeWorkersLifecycleCmd(deps, "enable"), newEdgeWorkersLifecycleCmd(deps, "disable"), newEdgeWorkersLifecycleCmd(deps, "delete"))
+	if deps.local {
+		c.Short = "Manage Edge Workers deployed to a local development environment."
+		c.Aliases = []string{"edge-worker"}
+		c.RunE = nil
+	} else {
+		c.AddCommand(newEdgeWorkersInitCmd(deps), newEdgeWorkersNewCmd(deps), newEdgeWorkersBuildCmd(deps))
+	}
+	c.AddCommand(newEdgeWorkersListCmd(deps), newEdgeWorkersGetCmd(deps), newEdgeWorkersValidateCmd(deps), newEdgeWorkersDeployCmd(deps), newEdgeWorkersLifecycleCmd(deps, "enable"), newEdgeWorkersLifecycleCmd(deps, "disable"), newEdgeWorkersLifecycleCmd(deps, "delete"))
 	return c
 }
 func edgeWorkersTrack(c *cobra.Command, event string, props map[string]any) {
+	if c.Context() != nil && c.Context().Value(localWorkerKey{}) != nil {
+		return
+	}
 	p := map[string]any{}
 	for k, v := range props {
 		p[k] = v
@@ -87,6 +100,12 @@ func edgeNameProps(args []string) map[string]any {
 	return p
 }
 func edgeBool(c *cobra.Command, name string) bool { v, _ := c.Flags().GetBool(name); return v }
+func edgeCommandHint(c *cobra.Command, action string) string {
+	if c.Context().Value(localWorkerKey{}) != nil {
+		return "vip-next dev-env edge-workers " + action + " --slug " + appctx.FromContext(c.Context()).App.Name
+	}
+	return "vip edge-workers " + action
+}
 func edgeError(c *cobra.Command, action string, args []string, err error) error {
 	var apiErr *edgeworkers.APIError
 	if errors.As(err, &apiErr) {
@@ -99,7 +118,7 @@ func edgeError(c *cobra.Command, action string, args []string, err error) error 
 	edgeWorkersTrack(c, action+"_command_error", p)
 	var partial *edgeworkers.ApplyError
 	if errors.As(err, &partial) {
-		return errors.New(edgeworkers.PartialFailureMessage(partial))
+		return errors.New(edgeworkers.PartialFailureMessage(partial, edgeCommandHint(c, "get "+edgeworkers.EscapeTerminalText(partial.FailedName)), edgeCommandHint(c, "list")))
 	}
 	message := edgeworkers.EscapeTerminalText(err.Error())
 	if action == "init" || action == "new" || action == "build" {
@@ -159,14 +178,42 @@ func edgeSelect(deps edgeWorkersDeps, c *cobra.Command, args []string, path *edg
 	}
 	return dir, workers, nil
 }
-func edgeRemote(c *cobra.Command, required bool, handler appctx.RunFunc) *cobra.Command {
-	addAppEnvFlags(c)
-	mw := []appctx.Middleware{appctx.WithAppContext(GetConfig().AppCtxConfig), appctx.WithEnvContext()}
+func (deps edgeWorkersDeps) service(c *cobra.Command) edgeworkers.Service {
+	s := deps.Service
+	if deps.local {
+		s.API = c.Context().Value(localWorkerKey{}).(*devenv.LocalWorkers)
+	}
+	return s
+}
+
+func (deps edgeWorkersDeps) target(c *cobra.Command, required bool) *appctx.Builder {
+	var mw []appctx.Middleware
+	if deps.local {
+		addSlugFlag(c)
+		exampleTarget := "vip-next dev-env edge-workers " + c.Name() + " --slug worker-demo"
+		c.Example = strings.NewReplacer(
+			"vip-next @example-app.production edge-workers "+c.Name(), exampleTarget,
+			"vip-next @example-app.develop edge-workers "+c.Name(), exampleTarget,
+		).Replace(c.Example)
+		mw = []appctx.Middleware{localWorkerTarget}
+	} else {
+		addAppEnvFlags(c)
+		mw = []appctx.Middleware{appctx.WithAppContext(GetConfig().AppCtxConfig), appctx.WithEnvContext()}
+	}
 	if required {
 		mw = append(mw, appctx.WithRequiredArgs(1))
 	}
-	return appctx.Build(c, mw...).WithRun(handler)
+	return appctx.Build(c, mw...)
 }
+
+// -s selects a slug under dev-env. Hosted commands use it for leaf flags.
+func (deps edgeWorkersDeps) shortS() string {
+	if deps.local {
+		return ""
+	}
+	return "s"
+}
+
 func edgeConfirm(deps edgeWorkersDeps, c *cobra.Command) func(string) (bool, error) {
 	return func(message string) (bool, error) {
 		ok, err := deps.Confirm(c, message, false)

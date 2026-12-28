@@ -10,6 +10,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
+	"github.com/Automattic/vip/internal/appctx"
 	"github.com/Automattic/vip/internal/gql"
 	"github.com/Automattic/vip/internal/validatefiles"
 )
@@ -26,7 +27,7 @@ func ImportValidateFilesCmd() *cobra.Command {
 		Long: "Validate the directory structure, file extensions, file names, and file sizes of a " +
 			"local directory of media files against the WordPress VIP recommended structure " +
 			"(`uploads/year/month`, or `uploads/sites/<siteID>/year/month` for multisites).",
-		Args: cobra.ExactArgs(1),
+		Args: appctx.PositionalArgs(1, 1),
 		RunE: runImportValidateFiles,
 	}
 }

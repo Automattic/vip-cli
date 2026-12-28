@@ -7,7 +7,9 @@ import {
 	GENERATE_DOWNLOAD_LINK_MUTATION,
 } from '../../src/commands/export-sql';
 import API from '../../src/lib/api';
+import { BackupStorageAvailability } from '../../src/lib/backup-storage-availability/backup-storage-availability';
 import * as exit from '../../src/lib/cli/exit';
+import { ProgressTracker } from '../../src/lib/cli/progress';
 import * as downloadFileModule from '../../src/lib/http/download-file';
 import {
 	GENERATE_LIVE_BACKUP_DOWNLOAD_URL_MUTATION,
@@ -133,8 +135,24 @@ jest.mock( '../../src/lib/cli/exit', () => ( {
 jest.spyOn( console, 'log' ).mockImplementation( () => {} );
 
 describe( 'commands/ExportSQLCommand', () => {
+	let storageSpy: jest.SpyInstance;
+	let printingSpy: jest.SpyInstance;
+
 	beforeEach( () => {
 		jest.clearAllMocks();
+		storageSpy = jest
+			.spyOn( BackupStorageAvailability.prototype, 'getStorageAvailableInVipPath' )
+			.mockResolvedValue( 10 * 1024 * 1024 * 1024 );
+		printingSpy = jest
+			.spyOn( ProgressTracker.prototype, 'startPrinting' )
+			.mockImplementation( callback => {
+				callback?.();
+			} );
+	} );
+
+	afterEach( () => {
+		storageSpy.mockRestore();
+		printingSpy.mockRestore();
 	} );
 
 	describe( '.getExportJob', () => {
@@ -178,29 +196,28 @@ describe( 'commands/ExportSQLCommand', () => {
 	describe( '.isPrepared', () => {
 		const app = { id: 123, name: 'test-app' };
 		const env = { id: 456, name: 'test-env' };
-		const job = {
+		const makeJob = ( status: string ) => ( {
 			id: 123,
 			progress: {
 				status: 'finished',
 				steps: [
 					{
 						id: 'upload_backup',
-						status: 'success',
+						status,
 					},
 				],
 			},
-		};
+		} );
 
 		const exportCommand = new ExportSQLCommand( app, env );
 
 		it( 'should return true if the S3 upload step has completed', () => {
-			const isCreated = exportCommand.isCreated( job );
+			const isCreated = exportCommand.isCreated( makeJob( 'success' ) );
 			expect( isCreated ).toEqual( true );
 		} );
 
 		it( 'should return false if the S3 upload step has not completed', () => {
-			job.progress.steps[ 0 ].status = 'in_progress';
-			const isCreated = exportCommand.isCreated( job );
+			const isCreated = exportCommand.isCreated( makeJob( 'in_progress' ) );
 			expect( isCreated ).toEqual( false );
 		} );
 	} );
@@ -208,29 +225,28 @@ describe( 'commands/ExportSQLCommand', () => {
 	describe( '.isCreated', () => {
 		const app = { id: 123, name: 'test-app' };
 		const env = { id: 456, name: 'test-env' };
-		const job = {
+		const makeJob = ( status: string ) => ( {
 			id: 123,
 			progress: {
 				status: 'finished',
 				steps: [
 					{
 						id: 'preflight',
-						status: 'success',
+						status,
 					},
 				],
 			},
-		};
+		} );
 
 		const exportCommand = new ExportSQLCommand( app, env );
 
 		it( 'should return true if the preflight step has completed', () => {
-			const isPrepared = exportCommand.isPrepared( job );
+			const isPrepared = exportCommand.isPrepared( makeJob( 'success' ) );
 			expect( isPrepared ).toEqual( true );
 		} );
 
 		it( 'should return false if the preflight step has not completed', () => {
-			job.progress.steps[ 0 ].status = 'in_progress';
-			const isPrepared = exportCommand.isPrepared( job );
+			const isPrepared = exportCommand.isPrepared( makeJob( 'in_progress' ) );
 			expect( isPrepared ).toEqual( false );
 		} );
 	} );
@@ -255,6 +271,13 @@ describe( 'commands/ExportSQLCommand', () => {
 			const downloadMock = jest.spyOn( downloadFileModule, 'downloadFile' ).mockResolvedValue();
 
 			await exportCommand.run();
+			expect( stepSuccessSpy.mock.calls.map( call => call[ 0 ] ) ).toEqual( [
+				'prepare',
+				'create',
+				'downloadLink',
+				'confirmEnoughStorage',
+				'download',
+			] );
 			expect( stepSuccessSpy ).toHaveBeenCalledWith( 'prepare', expect.any( Array ) );
 			expect( stepSuccessSpy ).toHaveBeenCalledWith( 'create' );
 			expect( stepSuccessSpy ).toHaveBeenCalledWith( 'confirmEnoughStorage' );
@@ -303,6 +326,9 @@ describe( 'commands/ExportSQLCommand', () => {
 
 	describe( 'liveBackupCopy', () => {
 		const tmpDir = makeTempDir();
+		afterAll( async () => {
+			await fs.promises.rm( tmpDir, { recursive: true, force: true } );
+		} );
 
 		const configFile = `${ tmpDir }/test-live-backup-config.json`;
 		const outputFile = `${ tmpDir }/sql-export.sql.gz`;
@@ -549,13 +575,8 @@ describe( 'commands/ExportSQLCommand', () => {
 
 			await exportCommand.run();
 
-			expect( mockTracker ).toHaveBeenCalledWith(
-				'error',
-				expect.objectContaining( {
-					error_type: 'download_failed',
-					error_message: 'ops!!!',
-				} )
-			);
+			// Error messages and stacks can include the signed download URL.
+			expect( mockTracker ).toHaveBeenCalledWith( 'error', { error_type: 'download_failed' } );
 			expect( exit.withError ).toHaveBeenCalledWith( 'Error downloading exported file: ops!!!' );
 		} );
 	} );

@@ -36,17 +36,18 @@ func ImportMediaStatusCmd() *cobra.Command {
 
 func runImportMediaStatus(cmd *cobra.Command, args []string) error {
 	ae := appctx.FromContext(cmd.Context())
+	track := importTracker(ae)
 	if ae == nil {
 		return errors.New("appctx not set; this is a wiring bug")
 	}
 
 	if !mediaimport.IsSupportedApp(ae.App.Type) {
-		trackEvent("import_media_command_error", map[string]any{"errorType": "unsupported-app"})
+		track("import_media_command_error", map[string]any{"errorType": "unsupported-app"})
 		// vip-import-media-status.js:64 wording.
 		return errors.New("The type of application you specified does not currently support this feature.")
 	}
 
-	trackEvent("import_media_check_status_command_execute", nil)
+	track("import_media_check_status_command_execute", nil)
 
 	exportJSON, _ := cmd.Flags().GetBool("exportFileErrorsToJson")
 	saveErrorLog, _ := cmd.Flags().GetString("saveErrorLog")
