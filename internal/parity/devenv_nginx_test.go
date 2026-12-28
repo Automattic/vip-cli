@@ -13,7 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -109,6 +109,7 @@ func TestDevEnvServiceSettingsDifferential(t *testing.T) {
 			type service struct {
 				Environment map[string]string
 				Entrypoint  string
+				Ports       []string
 			}
 			var node struct {
 				Services map[string]struct {
@@ -119,6 +120,14 @@ func TestDevEnvServiceSettingsDifferential(t *testing.T) {
 			var goProject struct{ Services map[string]service }
 			read(nodeDir, ".lando.yml", &node)
 			read(goDir, "docker-compose.yml", &goProject)
+			for _, name := range []string{"database", "elasticsearch", "mailpit"} {
+				nodeService, nodePresent := node.Services[name]
+				goService, goPresent := goProject.Services[name]
+				if nodePresent != goPresent || !slices.Equal(nodeService.Services.Ports, goService.Ports) {
+					t.Errorf("%s: Node present=%t ports=%q; Go present=%t ports=%q", name, nodePresent, nodeService.Services.Ports, goPresent, goService.Ports)
+				}
+			}
+
 			for _, key := range []string{"VIP_DEVENV_MAILPIT", "VIP_DEVENV_PHOTON", "VIP_DEVENV_ELASTICSEARCH", "VIP_DEVENV_DEMO_APP"} {
 				if node.Services["php"].Services.Environment[key] != setting || goProject.Services["php"].Environment[key] != setting {
 					t.Errorf("%s: Node=%q Go=%q want=%q", key, node.Services["php"].Services.Environment[key], goProject.Services["php"].Environment[key], setting)

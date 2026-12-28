@@ -30,7 +30,7 @@ func databaseService(v View) *Service {
 	return &Service{
 		Image:   v.DatabaseImage,
 		Command: command,
-		Ports:   []string{":3306"},
+		Ports:   []string{"127.0.0.1::3306"},
 		Environment: map[string]string{
 			"MYSQL_ALLOW_EMPTY_PASSWORD": "true",
 			"MYSQL_USER":                 "wordpress",
@@ -246,7 +246,7 @@ func elasticsearchService() *Service {
 	return &Service{
 		Image:   "elasticsearch:8.18.2",
 		Command: "/usr/local/bin/docker-entrypoint.sh",
-		Ports:   []string{":9200"},
+		Ports:   []string{"127.0.0.1::9200"},
 		Deploy:  &Deploy{Resources: Resources{Limits: ResourceLimits{Memory: "1GB"}}},
 		Environment: map[string]string{
 			"ELASTICSEARCH_IS_DEDICATED_NODE": "no",
@@ -271,7 +271,7 @@ func elasticsearchService() *Service {
 func mailpitService() *Service {
 	return &Service{
 		Image: "ghcr.io/automattic/vip-container-images/mailpit_openssl:latest",
-		Ports: []string{":1025", ":8025"},
+		Ports: []string{"127.0.0.1::1025", "127.0.0.1::8025"},
 		Environment: map[string]string{
 			"LANDO_NO_USER_PERMS": "1",
 			"LANDO_NEEDS_EXEC":    "1",

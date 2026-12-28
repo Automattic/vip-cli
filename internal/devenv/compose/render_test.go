@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Automattic/vip/internal/devenv/instancedata"
+	"gopkg.in/yaml.v3"
 )
 
 func TestRenderEnvFile(t *testing.T) {
@@ -54,6 +56,50 @@ func TestSetupStepsMultisiteFlags(t *testing.T) {
 	}
 	if !strings.Contains(setup, "--ms-domain") || !strings.Contains(setup, "--subdomain") {
 		t.Fatalf("multisite subdomain flags missing: %q", setup)
+	}
+}
+
+func TestRenderServicePortsUseLoopback(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		elasticsearch bool
+		mailpit       bool
+	}{
+		{name: "optional services disabled"},
+		{name: "elasticsearch enabled", elasticsearch: true},
+		{name: "mailpit enabled", mailpit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := baseView()
+			v.Elasticsearch = tc.elasticsearch
+			v.Mailpit = tc.mailpit
+			out, err := RenderCompose(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var project struct {
+				Services map[string]struct{ Ports []string }
+			}
+			if err := yaml.Unmarshal(out, &project); err != nil {
+				t.Fatal(err)
+			}
+
+			want := map[string][]string{"database": {"127.0.0.1::3306"}}
+			if tc.elasticsearch {
+				want["elasticsearch"] = []string{"127.0.0.1::9200"}
+			}
+			if tc.mailpit {
+				want["mailpit"] = []string{"127.0.0.1::1025", "127.0.0.1::8025"}
+			}
+			for _, name := range []string{"database", "elasticsearch", "mailpit"} {
+				service, exists := project.Services[name]
+				ports, expected := want[name]
+				if exists != expected || !slices.Equal(service.Ports, ports) {
+					t.Errorf("%s: present=%t ports=%q; want present=%t ports=%q", name, exists, service.Ports, expected, ports)
+				}
+			}
+		})
 	}
 }
 
