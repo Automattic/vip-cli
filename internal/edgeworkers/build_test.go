@@ -15,8 +15,19 @@ func TestScaffoldDoesNotOverwriteOrInstall(t *testing.T) {
 	if err := ScaffoldProject(dir, "assemblyscript"); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := os.ReadFile(filepath.Join(dir, "package.json"))
-	if !strings.Contains(string(before), `"0.5.0"`) || !strings.Contains(string(before), `"0.27.0"`) {
+	descriptor, err := ReadProjectDescriptor(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if descriptor.SDK == nil || *descriptor.SDK != "@automattic/vip-edge-workers-sdk@0.7.1" {
+		t.Fatalf("unexpected scaffold descriptor: %+v", descriptor)
+	}
+	before, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(before), `"@automattic/vip-edge-workers-sdk": "0.7.1"`) ||
+		!strings.Contains(string(before), `"assemblyscript": "0.27.0"`) {
 		t.Fatalf("dependencies: %s", before)
 	}
 	if err := ScaffoldProject(dir, "assemblyscript"); err == nil {
